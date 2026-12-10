@@ -105,7 +105,9 @@
     <div class="estado" id="estado"></div>
 
     <ul class="notas">
-      <li>El informe se abre en una pestaña nueva y queda disponible para descargar.</li>
+      <li>Al terminar podés <strong>descargar el informe en Word (.docx)</strong>, con formato
+        A4, encabezado «ENERSA - Gerencia Zona Oeste (año)» y numeración de página.</li>
+      <li>El informe web se abre en una pestaña nueva y también queda disponible para descargar.</li>
       <li>Los datos extraídos se pueden bajar en CSV (Excel) o JSON.</li>
       {% if ultimo %}
       <li>Último informe generado: <strong>{{ ultimo.fecha }}</strong> ({{ ultimo.tam }})
@@ -119,7 +121,8 @@
     <p class="sub" id="resumen"></p>
     <div class="kpis" id="kpis"></div>
     <div class="acciones">
-      <a class="btn pri" id="ver" target="_blank" rel="noopener">Abrir informe</a>
+      <a class="btn pri" href="/descargar/docx">⬇ Descargar informe en Word (.docx)</a>
+      <a class="btn ghost" id="ver" target="_blank" rel="noopener">Abrir informe web</a>
       <a class="btn ghost" href="/descargar/informe">Descargar HTML</a>
       <a class="btn ghost" href="/descargar/csv">Descargar CSV</a>
       <a class="btn ghost" href="/descargar/json">Descargar JSON</a>
@@ -211,7 +214,8 @@
   function pintar(d){
     document.getElementById('resumen').innerHTML =
       '<strong>' + d.archivo + '</strong> · ' + d.subobras + ' sub-obras · ' +
-      d.expedientes + ' expedientes · ' + d.localidades + ' distritos · ' + d.generado;
+      d.expedientes + ' expedientes · ' + d.localidades + ' distritos · ' + d.generado +
+      (d.docx ? '' : ' · <span style="color:#dc3545">el .docx no se pudo generar</span>');
     document.getElementById('kpis').innerHTML = [
       kpi(fmtNum(d.subobras), 'obras'),
       kpi(fmtMoney(d.monto_oficial), 'monto oficial'),

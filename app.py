@@ -8,7 +8,7 @@ generar el informe sin usar la terminal:
 
     · POST /generar     recibe el PDF, extrae los datos y arma el informe
     · GET  /informe     devuelve el último informe HTML generado
-    · GET  /descargar   descarga el informe o los datos (csv / json)
+    · GET  /descargar   descarga el informe (html / docx) o los datos (csv / json)
     · GET  /            página para subir el archivo
 
 Uso:
@@ -42,11 +42,13 @@ sys.path.insert(0, str(BASE / "extractor"))
 
 import parse_pdf  # noqa: E402
 import generar_informe  # noqa: E402
+import exportar_docx  # noqa: E402
 
 DATA_DIR = BASE / "datos"
 OUT_DIR = BASE / "informes"
 UPLOAD_DIR = DATA_DIR / "origen"
 LAST = OUT_DIR / "informe_zona_oeste.html"
+LAST_DOCX = OUT_DIR / "informe_zona_oeste.docx"
 
 for d in (DATA_DIR, OUT_DIR, UPLOAD_DIR):
     d.mkdir(parents=True, exist_ok=True)
@@ -91,10 +93,22 @@ def procesar(pdf_path: Path, titulo: str | None = None) -> dict:
     LAST.write_text(html, encoding="utf-8")
     nombre = LAST.name
 
+    # Informe en Word (A4, encabezado con el año y numeración de página).
+    # Si falla, el informe HTML sigue disponible.
+    docx_ok = True
+    try:
+        buf = exportar_docx.generar(records, meta)
+        LAST_DOCX.write_bytes(buf.getvalue())
+    except Exception:  # noqa: BLE001
+        docx_ok = False
+        app.logger.error("No se pudo generar el DOCX\n%s", traceback.format_exc())
+
     m = generar_informe.metrics(records)
     resumen = {
         "archivo": pdf_path.name,
         "informe": nombre,
+        "docx": LAST_DOCX.name if docx_ok else None,
+        "anio": exportar_docx.detectar_anio(records, meta),
         "generado": datetime.now().strftime("%d/%m/%Y %H:%M"),
         "subobras": m["n"],
         "expedientes": m["n_expedientes"],
@@ -129,6 +143,7 @@ def home():
         ultimo = {
             "fecha": datetime.fromtimestamp(LAST.stat().st_mtime).strftime("%d/%m/%Y %H:%M"),
             "tam": f"{LAST.stat().st_size / 1024:.0f} KB",
+            "docx": LAST_DOCX.exists(),
         }
     return render_template("index.html", ultimo=ultimo, max_mb=app.config["MAX_CONTENT_LENGTH"] // 1024 // 1024)
 
@@ -182,6 +197,22 @@ def descargar(tipo: str):
         if not p.exists():
             return "Todavía no se generaron datos.", 404
         return send_file(p, as_attachment=True, download_name=f"obras_zona_oeste.{tipo}")
+    if tipo in ("docx", "word"):
+        if not LAST_DOCX.exists():
+            # se genera al vuelo a partir de los datos ya extraídos
+            p = DATA_DIR / "obras.json"
+            if not p.exists():
+                return "Todavía no se generó ningún informe.", 404
+            import json as _json
+            data = _json.loads(p.read_text(encoding="utf-8"))
+            buf = exportar_docx.generar(data["obras"], data.get("meta", {}))
+            LAST_DOCX.write_bytes(buf.getvalue())
+        return send_file(
+            LAST_DOCX,
+            mimetype="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            as_attachment=True,
+            download_name=f"ENERSA_Zona_Oeste_{datetime.now():%Y%m%d}.docx")
+
     if tipo == "informe":
         if not LAST.exists():
             return "Todavía no se generó ningún informe.", 404
@@ -209,7 +240,7 @@ def too_large(_e):
 
 @app.get("/salud")
 def salud():
-    return jsonify(ok=True, version="1.0", informe=LAST.exists())
+    return jsonify(ok=True, version="1.1", informe=LAST.exists(), docx=LAST_DOCX.exists())
 
 
 if __name__ == "__main__":

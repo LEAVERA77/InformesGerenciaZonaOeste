@@ -75,12 +75,11 @@ def money(v: float | int | None, dec: int = 0) -> str:
 
 
 def mm(v: float | None) -> str:
-    """Millones, abreviado para etiquetas de gráficos."""
+    """Millones con formato argentino (1.234,5 M) para etiquetas de gráficos."""
     if v is None:
         return "—"
-    if abs(v) >= 1_000_000:
-        return f"{v / 1_000_000:,.1f}".replace(",", ".") + " M"
-    return f"{v:,.0f}".replace(",", ".")
+    s = f"{v / 1_000_000:,.1f}" if abs(v) >= 1_000_000 else f"{v:,.0f}"
+    return s.replace(",", "\0").replace(".", ",").replace("\0", ".") + (" M" if abs(v) >= 1_000_000 else "")
 
 
 def pct(v: float | None, dec: int = 1) -> str:

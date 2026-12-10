@@ -1,0 +1,1003 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+exportar_docx.py  ·  Informe de obras en Word (.docx), formato A4
+
+Genera el mismo informe que la versión HTML pero como documento Word listo
+para imprimir o enviar:
+
+  · Hoja A4, márgenes de 2 cm
+  · Encabezado: «ENERSA - Gerencia Zona Oeste (año)»
+  · Pie de página: «Página X de Y»
+  · Portada con los indicadores principales
+  · Gráficos (matplotlib) + tablas formateadas en cada sección
+  · Anexo con el detalle completo de las obras (orientación horizontal)
+
+Uso:
+    python3 exportar_docx.py                                  # datos/obras.json
+    python3 exportar_docx.py -i datos/obras.json -o informes/informe.docx
+    python3 exportar_docx.py --anio 2027
+"""
+
+from __future__ import annotations
+
+import argparse
+import io
+import json
+import os
+import statistics
+from collections import Counter
+from datetime import datetime
+from typing import Any, Iterable
+
+import matplotlib
+
+matplotlib.use("Agg")  # sin pantalla
+import matplotlib.pyplot as plt  # noqa: E402
+from matplotlib.ticker import FuncFormatter  # noqa: E402
+
+from docx import Document  # noqa: E402
+from docx.enum.section import WD_ORIENT, WD_SECTION  # noqa: E402
+from docx.enum.table import WD_TABLE_ALIGNMENT  # noqa: E402
+from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_BREAK  # noqa: E402
+from docx.oxml import OxmlElement  # noqa: E402
+from docx.oxml.ns import qn  # noqa: E402
+from docx.shared import Cm, Emu, Pt, RGBColor  # noqa: E402
+
+import generar_informe as G  # noqa: E402  (métricas y formateo ya existentes)
+
+# ---------------------------------------------------------------------------
+# Constantes de estilo
+# ---------------------------------------------------------------------------
+AZUL = RGBColor(0x0B, 0x2A, 0x5B)
+AZUL_CLARO = "DCE8FA"
+GRIS_TXT = RGBColor(0x4B, 0x55, 0x63)
+GRIS_FILA = "F5F7FB"
+BORDE = "D6DEEA"
+FUENTE = "Calibri"
+
+PALETA = G.PALETTE
+COLOR_ESTADO = G.COLOR_ESTADO
+ETIQUETA_ESTADO = G.ETIQUETA_ESTADO
+MESES = G.MESES
+
+
+# ---------------------------------------------------------------------------
+# Utilidades de formato (delegadas en generar_informe)
+# ---------------------------------------------------------------------------
+money = G.money
+mm = G.mm
+pct = G.pct
+
+
+def mmatplotlib_setup() -> None:
+    """Fuente y estilo comunes para todos los gráficos."""
+    os.environ.setdefault("MPLCONFIGDIR", "/tmp/mplcache")
+    plt.rcParams.update({
+        "font.family": "DejaVu Sans",
+        "font.size": 10,
+        "axes.edgecolor": "#D6DEEA",
+        "axes.labelcolor": "#4B5563",
+        "text.color": "#1C2333",
+        "xtick.color": "#6B7280",
+        "ytick.color": "#6B7280",
+        "axes.grid": False,
+        "figure.dpi": 200,
+    })
+
+
+def _buf() -> io.BytesIO:
+    b = io.BytesIO()
+    b.seek(0)
+    return b
+
+
+def _guardar(fig) -> io.BytesIO:
+    b = io.BytesIO()
+    fig.savefig(b, format="png", bbox_inches="tight", facecolor="white")
+    plt.close(fig)
+    b.seek(0)
+    return b
+
+
+# ---------------------------------------------------------------------------
+# Gráficos
+# ---------------------------------------------------------------------------
+def graf_dona(items: list[tuple[str, float, str]], centro: str, sub: str,
+              ancho: float = 7.4, leyenda: bool = True) -> io.BytesIO:
+    items = [i for i in items if i[1] > 0]
+    fig, ax = plt.subplots(figsize=(ancho, ancho * 0.40))
+    vals = [v for _, v, _ in items]
+    cols = [c for _, _, c in items]
+    wedges, _ = ax.pie(vals, colors=cols, startangle=90, counterclock=False,
+                       wedgeprops=dict(width=0.42, edgecolor="white", linewidth=1.4))
+    total = sum(vals) or 1
+    ax.text(0, 0.08, centro, ha="center", va="center", fontsize=20, fontweight="bold",
+            color="#1C2333")
+    ax.text(0, -0.16, sub, ha="center", va="center", fontsize=9, color="#6B7280")
+    if leyenda:
+        ax.legend(wedges,
+                  [f"{lab}  ·  {v:.0f} ({v / total * 100:.1f} %)".replace(".", ",")
+                   for lab, v, _ in items],
+                  loc="center left", bbox_to_anchor=(1.0, 0.5), frameon=False, fontsize=10)
+    ax.set_aspect("equal")
+    return _guardar(fig)
+
+
+def graf_barras_h(items: list[tuple[str, float, str, str]], titulo: str = "",
+                  ancho: float = 7.2) -> io.BytesIO:
+    """items = [(etiqueta, valor, color, texto)]"""
+    if not items:
+        return _vacio()
+    labels = [G.corta(l, 30) for l, _, _, _ in items]
+    vals = [v for _, v, _, _ in items]
+    cols = [c for _, _, c, _ in items]
+    textos = [t for _, _, _, t in items]
+    alto = max(2.0, 0.42 * len(items) + 0.9)
+    fig, ax = plt.subplots(figsize=(ancho, alto))
+    y = range(len(items))
+    ax.barh(list(y), vals, color=cols, height=0.62, zorder=3)
+    ax.invert_yaxis()
+    ax.set_yticks(list(y))
+    ax.set_yticklabels(labels, fontsize=10)
+    ax.set_xticks([])
+    ax.tick_params(axis="y", length=0)
+    for sp in ("top", "right", "bottom", "left"):
+        ax.spines[sp].set_visible(False)
+    vmax = max(vals) or 1
+    for i, (v, t) in enumerate(zip(vals, textos)):
+        ax.text(v + vmax * 0.015, i, t, va="center", fontsize=9.5, fontweight="bold",
+                color="#1C2333")
+    ax.set_xlim(0, vmax * 1.34)
+    if titulo:
+        ax.set_title(titulo, loc="left", fontsize=10, fontweight="bold", color="#1C2333")
+    return _guardar(fig)
+
+
+def graf_barras_v(items: list[tuple[str, float, str]], titulo: str = "",
+                  ancho: float = 7.2, sufijo: str = "") -> io.BytesIO:
+    if not items:
+        return _vacio()
+    fig, ax = plt.subplots(figsize=(ancho, 2.9))
+    labels = [l for l, _, _ in items]
+    vals = [v for _, v, _ in items]
+    cols = [c for _, _, c in items]
+    ax.bar(labels, vals, color=cols, width=0.62, zorder=3)
+    ax.set_ylim(0, max(vals) * 1.22 if max(vals) else 1)
+    ax.tick_params(axis="x", labelsize=9)
+    if len(labels) > 8:
+        plt.setp(ax.get_xticklabels(), rotation=35, ha="right")
+    ax.yaxis.grid(True, color="#EEF1F6", zorder=0)
+    ax.set_axisbelow(True)
+    for sp in ("top", "right", "left"):
+        ax.spines[sp].set_visible(False)
+    ax.spines["bottom"].set_color("#D6DEEA")
+    ax.tick_params(axis="both", length=0)
+    ax.yaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{v:,.0f}".replace(",", ".")))
+    ax.tick_params(axis="y", labelsize=9)
+    for i, v in enumerate(vals):
+        ax.text(i, v, f"{v:,.0f}".replace(",", ".") + sufijo, ha="center",
+                va="bottom", fontsize=9, color="#4B5563")
+    if titulo:
+        ax.set_title(titulo, loc="left", fontsize=10, fontweight="bold", color="#1C2333")
+    return _guardar(fig)
+
+
+def graf_comparacion(oficial: float, adjudicado: float, ancho: float = 7.0) -> io.BytesIO:
+    fig, ax = plt.subplots(figsize=(ancho, 2.7))
+    labels = ["Monto oficial", "Monto adjudicado", "Ahorro"]
+    vals = [oficial, adjudicado, oficial - adjudicado]
+    cols = ["#6F42C1", "#198754", "#FD7E14"]
+    bars = ax.barh(labels, vals, color=cols, height=0.55, zorder=3)
+    ax.invert_yaxis()
+    ax.set_xticks([])
+    ax.tick_params(axis="y", length=0, labelsize=10)
+    for sp in ("top", "right", "bottom", "left"):
+        ax.spines[sp].set_visible(False)
+    for b, v in zip(bars, vals):
+        ax.text(v, b.get_y() + b.get_height() / 2, "  $" + mm(v), va="center",
+                fontsize=10, fontweight="bold", color="#1C2333")
+    ax.set_xlim(0, max(vals) * 1.22)
+    return _guardar(fig)
+
+
+def graf_dispersion(rows: Iterable[dict], ancho: float = 7.2) -> io.BytesIO:
+    pts = [r for r in rows if r.get("monto_oficial") and r.get("ahorro_pct") is not None]
+    if not pts:
+        return _vacio()
+    fig, ax = plt.subplots(figsize=(ancho, 3.2))
+    for estado, color in COLOR_ESTADO.items():
+        xs = [p["monto_oficial"] / 1e6 for p in pts if p["estado"] == estado]
+        ys = [p["ahorro_pct"] for p in pts if p["estado"] == estado]
+        if xs:
+            ax.scatter(xs, ys, s=22, color=color, alpha=.75, edgecolor="white",
+                       linewidth=.5, label=ETIQUETA_ESTADO.get(estado, estado), zorder=3)
+    ax.axhline(0, color="#B9C3D3", linestyle="--", linewidth=.9)
+    ax.set_xlabel("Monto oficial (millones de $)")
+    ax.set_ylabel("Ahorro (%)")
+    ax.grid(True, color="#EEF1F6", zorder=0)
+    ax.set_axisbelow(True)
+    for sp in ("top", "right"):
+        ax.spines[sp].set_visible(False)
+    ax.legend(frameon=False, fontsize=9.5, loc="upper left", ncol=2)
+    return _guardar(fig)
+
+
+def _vacio() -> io.BytesIO:
+    fig, ax = plt.subplots(figsize=(6, 1.2))
+    ax.text(0.5, 0.5, "Sin datos", ha="center", va="center", color="#9AA3B2")
+    ax.axis("off")
+    return _guardar(fig)
+
+
+# ---------------------------------------------------------------------------
+# Helpers de Word
+# ---------------------------------------------------------------------------
+def sombrear(celda, color_hex: str) -> None:
+    tcPr = celda._tc.get_or_add_tcPr()
+    shd = OxmlElement("w:shd")
+    shd.set(qn("w:val"), "clear")
+    shd.set(qn("w:color"), "auto")
+    shd.set(qn("w:fill"), color_hex)
+    tcPr.append(shd)
+
+
+def bordes_tabla(tabla, color: str = BORDE) -> None:
+    tbl = tabla._tbl
+    tblPr = tbl.tblPr
+    borders = OxmlElement("w:tblBorders")
+    for lado in ("top", "left", "bottom", "right", "insideH", "insideV"):
+        el = OxmlElement(f"w:{lado}")
+        el.set(qn("w:val"), "single")
+        el.set(qn("w:sz"), "4")
+        el.set(qn("w:space"), "0")
+        el.set(qn("w:color"), color)
+        borders.append(el)
+    tblPr.append(borders)
+
+
+def sin_bordes(tabla) -> None:
+    tblPr = tabla._tbl.tblPr
+    borders = OxmlElement("w:tblBorders")
+    for lado in ("top", "left", "bottom", "right", "insideH", "insideV"):
+        el = OxmlElement(f"w:{lado}")
+        el.set(qn("w:val"), "none")
+        el.set(qn("w:sz"), "0")
+        borders.append(el)
+    tblPr.append(borders)
+
+
+def ancho_columnas(tabla, anchos_cm: list[float]) -> None:
+    """Fija el ancho de columnas en la grilla (lo respetan Word y LibreOffice)."""
+    tabla.autofit = False
+    # w:tblLayout fixed
+    tblPr = tabla._tbl.tblPr
+    layout = OxmlElement("w:tblLayout")
+    layout.set(qn("w:type"), "fixed")
+    tblPr.append(layout)
+    # grilla
+    grid = tabla._tbl.tblGrid
+    cols = grid.findall(qn("w:gridCol"))
+    for i, w in enumerate(anchos_cm):
+        if i < len(cols):
+            cols[i].set(qn("w:w"), str(int(w * 567)))
+    # celdas
+    for fila in tabla.rows:
+        for i, w in enumerate(anchos_cm):
+            if i < len(fila.cells):
+                fila.cells[i].width = Cm(w)
+
+
+def celda_texto(celda, texto: str, *, bold: bool = False, size: float = 8.5,
+                color: RGBColor | None = None, align: str = "left") -> None:
+    celda.text = ""
+    p = celda.paragraphs[0]
+    p.paragraph_format.space_before = Pt(1)
+    p.paragraph_format.space_after = Pt(1)
+    p.paragraph_format.line_spacing = 1.0
+    p.alignment = {"left": WD_ALIGN_PARAGRAPH.LEFT,
+                   "right": WD_ALIGN_PARAGRAPH.RIGHT,
+                   "center": WD_ALIGN_PARAGRAPH.CENTER}[align]
+    run = p.add_run(str(texto))
+    run.font.size = Pt(size)
+    run.font.bold = bold
+    run.font.name = FUENTE
+    if color is not None:
+        run.font.color.rgb = color
+
+
+def tabla_datos(doc, headers: list[str], filas: list[list[Any]],
+                anchos: list[float] | None = None, size: float = 8.5,
+                alinear: tuple[str, ...] | None = None, resaltar: bool = True,
+                limite_texto: int = 38):
+    """Tabla formateada: encabezado azul, filas alternadas, bordes suaves.
+
+    El total de `anchos` no debe superar el ancho útil de la hoja (17 cm en
+    vertical, 25,7 cm en horizontal)."""
+    t = doc.add_table(rows=1, cols=len(headers))
+    t.alignment = WD_TABLE_ALIGNMENT.CENTER
+    bordes_tabla(t)
+    alinear = alinear or tuple("left" for _ in headers)
+
+    hdr = t.rows[0]
+    hdr.cells[0].paragraphs[0].paragraph_format.keep_with_next = True
+    # repetir el encabezado en cada página
+    trPr = hdr._tr.get_or_add_trPr()
+    tblHeader = OxmlElement("w:tblHeader")
+    tblHeader.set(qn("w:val"), "true")
+    trPr.append(tblHeader)
+    cantSplit = OxmlElement("w:cantSplit")
+    trPr.append(cantSplit)
+    for i, h in enumerate(headers):
+        c = hdr.cells[i]
+        sombrear(c, AZUL_CLARO)
+        celda_texto(c, h, bold=True, size=size - 0.5, color=AZUL,
+                    align="right" if alinear[i] == "right" else "left")
+
+    for n, fila in enumerate(filas):
+        row = t.add_row()
+        trPrRow = row._tr.get_or_add_trPr()
+        trPrRow.append(OxmlElement("w:cantSplit"))
+        cells = row.cells
+        for i, val in enumerate(fila):
+            texto = val
+            if isinstance(val, str) and alinear[i] == "left":
+                texto = G.corta(val, limite_texto)
+            celda_texto(cells[i], texto, size=size,
+                        align="right" if alinear[i] == "right" else "left")
+            if resaltar and n % 2 == 1:
+                sombrear(cells[i], GRIS_FILA)
+
+    if anchos:
+        ancho_columnas(t, anchos)
+    return t
+
+
+def titulo_seccion(doc, numero: str, texto: str) -> None:
+    p = doc.add_paragraph()
+    p.paragraph_format.space_before = Pt(14)
+    p.paragraph_format.space_after = Pt(2)
+    p.paragraph_format.keep_with_next = True
+    r = p.add_run(f"{numero} · {texto}".upper())
+    r.font.size = Pt(11)
+    r.font.bold = True
+    r.font.name = FUENTE
+    r.font.color.rgb = AZUL
+    # línea inferior
+    pPr = p._p.get_or_add_pPr()
+    pbdr = OxmlElement("w:pBdr")
+    bottom = OxmlElement("w:bottom")
+    bottom.set(qn("w:val"), "single")
+    bottom.set(qn("w:sz"), "8")
+    bottom.set(qn("w:space"), "2")
+    bottom.set(qn("w:color"), "0D6EFD")
+    pbdr.append(bottom)
+    pPr.append(pbdr)
+
+
+def subtitulo(doc, texto: str) -> None:
+    p = doc.add_paragraph()
+    p.paragraph_format.space_before = Pt(6)
+    p.paragraph_format.space_after = Pt(3)
+    p.paragraph_format.keep_with_next = True
+    r = p.add_run(texto)
+    r.font.size = Pt(10)
+    r.font.bold = True
+    r.font.name = FUENTE
+    r.font.color.rgb = RGBColor(0x1C, 0x23, 0x33)
+
+
+def nota(doc, texto: str, size: float = 8) -> None:
+    p = doc.add_paragraph()
+    p.paragraph_format.space_before = Pt(2)
+    p.paragraph_format.space_after = Pt(8)
+    r = p.add_run(texto)
+    r.font.size = Pt(size)
+    r.font.italic = True
+    r.font.name = FUENTE
+    r.font.color.rgb = GRIS_TXT
+
+
+def limpiar(doc) -> None:
+    """Elimina párrafos vacíos consecutivos (evita páginas en blanco).
+
+    No toca los párrafos que contienen imágenes ni saltos de página."""
+    prev_vacio = False
+    for p in list(doc.paragraphs):
+        tiene_objeto = bool(p._p.findall(".//" + qn("w:drawing"))
+                            or p._p.findall(".//" + qn("w:br")))
+        vacio = not p.text.strip() and not tiene_objeto
+        if vacio and prev_vacio:
+            p._element.getparent().remove(p._element)
+            continue
+        prev_vacio = vacio
+
+
+def salto(doc) -> None:
+    """Salto de página sin generar páginas en blanco."""
+    ultimo = doc.paragraphs[-1] if doc.paragraphs else None
+    if ultimo is not None and not ultimo.text.strip():
+        ultimo.add_run().add_break(WD_BREAK.PAGE)
+    else:
+        p = doc.add_paragraph()
+        p.paragraph_format.space_after = Pt(0)
+        p.add_run().add_break(WD_BREAK.PAGE)
+
+
+def imagen(doc, buf: io.BytesIO, ancho_cm: float = 17.0) -> None:
+    buf.seek(0)
+    p = doc.add_paragraph()
+    p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    p.paragraph_format.space_before = Pt(4)
+    p.paragraph_format.space_after = Pt(4)
+    p.add_run().add_picture(buf, width=Cm(ancho_cm))
+
+
+# ---------------------------------------------------------------------------
+# Encabezado, pie y número de página
+# ---------------------------------------------------------------------------
+def _campo(parrafo, instr: str) -> None:
+    """Inserta un campo de Word (por ejemplo PAGE o NUMPAGES)."""
+    run = parrafo.add_run()
+    fld_begin = OxmlElement("w:fldChar")
+    fld_begin.set(qn("w:fldCharType"), "begin")
+    instr_el = OxmlElement("w:instrText")
+    instr_el.set(qn("xml:space"), "preserve")
+    instr_el.text = instr
+    fld_sep = OxmlElement("w:fldChar")
+    fld_sep.set(qn("w:fldCharType"), "separate")
+    txt = OxmlElement("w:t")
+    txt.text = "1"
+    fld_end = OxmlElement("w:fldChar")
+    fld_end.set(qn("w:fldCharType"), "end")
+    run._r.append(fld_begin)
+    run._r.append(instr_el)
+    run._r.append(fld_sep)
+    run._r.append(txt)
+    run._r.append(fld_end)
+
+
+def configurar_seccion(seccion, encabezado: str, pie_izq: str,
+                       horizontal: bool = False) -> None:
+    """A4 + encabezado + pie con «Página X de Y»."""
+    if horizontal:
+        seccion.orientation = WD_ORIENT.LANDSCAPE
+        seccion.page_width, seccion.page_height = Cm(29.7), Cm(21.0)
+    else:
+        seccion.orientation = WD_ORIENT.PORTRAIT
+        seccion.page_width, seccion.page_height = Cm(21.0), Cm(29.7)
+    seccion.top_margin = Cm(2.0)
+    seccion.bottom_margin = Cm(1.8)
+    seccion.left_margin = Cm(2.0)
+    seccion.right_margin = Cm(2.0)
+    seccion.header_distance = Cm(1.0)
+    seccion.footer_distance = Cm(0.9)
+
+    # --- encabezado ---
+    hp = seccion.header.paragraphs[0]
+    hp.text = ""
+    hp.alignment = WD_ALIGN_PARAGRAPH.LEFT
+    r = hp.add_run(encabezado)
+    r.font.size = Pt(9)
+    r.font.bold = True
+    r.font.name = FUENTE
+    r.font.color.rgb = AZUL
+    # línea inferior del encabezado
+    pPr = hp._p.get_or_add_pPr()
+    pbdr = OxmlElement("w:pBdr")
+    bottom = OxmlElement("w:bottom")
+    bottom.set(qn("w:val"), "single")
+    bottom.set(qn("w:sz"), "6")
+    bottom.set(qn("w:space"), "3")
+    bottom.set(qn("w:color"), "0D6EFD")
+    pbdr.append(bottom)
+    pPr.append(pbdr)
+
+    # --- pie: izquierda (texto) / derecha (Página X de Y) ---
+    pie = seccion.footer
+    pie.is_linked_to_previous = False
+    tabla_pie = pie.add_table(rows=1, cols=2, width=seccion.page_width
+                              - seccion.left_margin - seccion.right_margin)
+    ancho_util = Emu(seccion.page_width - seccion.left_margin
+                     - seccion.right_margin).cm
+    sin_bordes(tabla_pie)
+    tabla_pie.autofit = False
+    c_izq, c_der = tabla_pie.rows[0].cells
+    c_izq.width = Cm(ancho_util * 0.6)
+    c_der.width = Cm(ancho_util * 0.4)
+
+    p_der = c_der.paragraphs[0]
+    p_der.alignment = WD_ALIGN_PARAGRAPH.RIGHT
+    p_der.paragraph_format.space_after = Pt(0)
+    r = p_der.add_run("Página ")
+    _campo(p_der, "PAGE")
+    p_der.add_run(" de ")
+    _campo(p_der, "NUMPAGES")
+    for run in p_der.runs:
+        run.font.size = Pt(8)
+        run.font.name = FUENTE
+        run.font.color.rgb = GRIS_TXT
+
+    p_izq = c_izq.paragraphs[0]
+    p_izq.alignment = WD_ALIGN_PARAGRAPH.LEFT
+    p_izq.paragraph_format.space_after = Pt(0)
+    r = p_izq.add_run(pie_izq)
+    r.font.size = Pt(8)
+    r.font.name = FUENTE
+    r.font.color.rgb = GRIS_TXT
+
+    # el párrafo vacío que trae el pie por defecto se elimina visualmente
+    for parrafo in pie.paragraphs:
+        if not parrafo.text.strip():
+            parrafo.paragraph_format.space_before = Pt(0)
+            parrafo.paragraph_format.space_after = Pt(0)
+            parrafo.paragraph_format.line_spacing = Pt(1)
+
+
+# ---------------------------------------------------------------------------
+# Documento
+# ---------------------------------------------------------------------------
+def detectar_anio(rows: list[dict], meta: dict, forzado: str | None = None) -> str:
+    if forzado:
+        return str(forzado)
+    anios = Counter(r.get("anio_carga") for r in rows if r.get("anio_carga"))
+    if anios:
+        return anios.most_common(1)[0][0]
+    m = None
+    import re
+    m = re.search(r"(20\d{2})", meta.get("archivo", ""))
+    return m.group(1) if m else str(datetime.now().year)
+
+
+def portada(doc, m: dict, anio: str, meta: dict) -> None:
+    for _ in range(2):
+        doc.add_paragraph()
+
+    p = doc.add_paragraph()
+    p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    r = p.add_run("ENERSA")
+    r.font.size = Pt(26)
+    r.font.bold = True
+    r.font.name = FUENTE
+    r.font.color.rgb = AZUL
+
+    p = doc.add_paragraph()
+    p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    r = p.add_run(f"Gerencia Zona Oeste ({anio})")
+    r.font.size = Pt(17)
+    r.font.bold = True
+    r.font.name = FUENTE
+    r.font.color.rgb = RGBColor(0x0D, 0x6E, 0xFD)
+
+    p = doc.add_paragraph()
+    p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    p.paragraph_format.space_before = Pt(6)
+    r = p.add_run("Informe de obras · distritos, estados y montos")
+    r.font.size = Pt(12)
+    r.font.name = FUENTE
+    r.font.color.rgb = GRIS_TXT
+
+    doc.add_paragraph()
+    imagen(doc, _portada_grafico(m), 11.0)
+    doc.add_paragraph()
+
+    # --- fichas de indicadores (3 x 2) ---
+    fichas = [
+        ("OBRAS / SUB-OBRAS", f"{m['n']}", f"{m['n_expedientes']} expedientes · {m['n_localidades']} distritos"),
+        ("MONTO OFICIAL", money(m["tot_of"]), "valor de referencia licitado"),
+        ("MONTO ADJUDICADO", money(m["tot_adj"]), f"{m['n_con_adj']} obras con adjudicación"),
+        ("AHORRO TOTAL", money(m["dif_total"]), f"{pct(m['dif_pct'])} del monto oficial"),
+        ("AHORRO MEDIO", pct(m["ahorro_medio"]), f"mediana {pct(m['ahorro_mediano'])} por obra"),
+        ("PLAZO MEDIO", f"{m['plazo_medio']:.0f} días" if m["plazo_medio"] else "—",
+         f"mediana {m['plazo_mediano']:.0f} días" if m["plazo_mediano"] else "sin datos"),
+    ]
+    t = doc.add_table(rows=3, cols=2)
+    t.alignment = WD_TABLE_ALIGNMENT.CENTER
+    sin_bordes(t)
+    for i, (lab, val, det) in enumerate(fichas):
+        c = t.cell(i // 2, i % 2)
+        c.text = ""
+        sombrear(c, "F7FAFF")
+        p1 = c.paragraphs[0]
+        p1.paragraph_format.space_before = Pt(5)
+        p1.paragraph_format.space_after = Pt(0)
+        r = p1.add_run(lab)
+        r.font.size = Pt(7.5)
+        r.font.bold = True
+        r.font.name = FUENTE
+        r.font.color.rgb = GRIS_TXT
+        p2 = c.add_paragraph()
+        p2.paragraph_format.space_before = Pt(1)
+        p2.paragraph_format.space_after = Pt(0)
+        r = p2.add_run(val)
+        r.font.size = Pt(13)
+        r.font.bold = True
+        r.font.name = FUENTE
+        r.font.color.rgb = RGBColor(0x1C, 0x23, 0x33)
+        p3 = c.add_paragraph()
+        p3.paragraph_format.space_before = Pt(0)
+        p3.paragraph_format.space_after = Pt(6)
+        r = p3.add_run(det)
+        r.font.size = Pt(7.5)
+        r.font.name = FUENTE
+        r.font.color.rgb = GRIS_TXT
+    ancho_columnas(t, [8.5, 8.5])
+
+    doc.add_paragraph()
+    p = doc.add_paragraph()
+    p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    r = p.add_run(f"Fuente: {meta.get('archivo', 'listado de obras')} · "
+                  f"generado el {datetime.now():%d/%m/%Y %H:%M}")
+    r.font.size = Pt(8.5)
+    r.font.name = FUENTE
+    r.font.color.rgb = GRIS_TXT
+
+
+def _portada_grafico(m: dict) -> io.BytesIO:
+    dist = sorted(m["por_distrito"].items(), key=lambda kv: -kv[1]["n"])
+    items = [(k, v["n"], PALETA[i % len(PALETA)]) for i, (k, v) in enumerate(dist)]
+    return graf_dona(items, str(m["n"]), "sub-obras", ancho=6.2, leyenda=False)
+
+
+def construir(rows: list[dict], meta: dict, anio: str | None = None,
+              titulo: str | None = None) -> Document:
+    mmatplotlib_setup()
+    m = G.metrics(rows)
+    anio = detectar_anio(rows, meta, anio)
+    encabezado = f"ENERSA - Gerencia Zona Oeste ({anio})"
+    pie_izq = f"Informe de obras · {datetime.now():%d/%m/%Y}"
+
+    doc = Document()
+
+    # estilo base
+    estilo = doc.styles["Normal"]
+    estilo.font.name = FUENTE
+    estilo.font.size = Pt(9.5)
+    estilo.paragraph_format.space_after = Pt(4)
+
+    configurar_seccion(doc.sections[0], encabezado, pie_izq)
+
+    # ------------------------------------------------------------------
+    # Portada
+    # ------------------------------------------------------------------
+    portada(doc, m, anio, meta)
+    salto(doc)
+
+    # ------------------------------------------------------------------
+    # Resumen ejecutivo
+    # ------------------------------------------------------------------
+    titulo_seccion(doc, "1", "Resumen ejecutivo")
+    dist = sorted(m["por_distrito"].items(), key=lambda kv: -kv[1]["n"])
+    top = dist[0] if dist else ("—", {"n": 0})
+    resumen = (
+        f"El listado reúne {m['n']} sub-obras correspondientes a {m['n_expedientes']} "
+        f"expedientes, distribuidas en {m['n_localidades']} distritos de la Gerencia Zona Oeste. "
+        f"El monto oficial total asciende a {money(m['tot_of'])} y el monto adjudicado a "
+        f"{money(m['tot_adj'])}, con un ahorro global de {money(m['dif_total'])} "
+        f"({pct(m['dif_pct'])} del presupuesto oficial). "
+        f"El distrito con mayor cantidad de obras es {top[0]} con {top[1]['n']} sub-obras "
+        f"({pct(top[1]['n'] / m['n'] * 100 if m['n'] else 0)}). "
+
+    )
+    if m["ahorro_medio"] is not None:
+        resumen += (
+            f"Sobre las {m['n_con_adj']} obras con adjudicación, el ahorro promedio por obra "
+            f"es de {pct(m['ahorro_medio'])} (mediana {pct(m['ahorro_mediano'])}): "
+            f"{m['n_bajo']} se adjudicaron por debajo del oficial y {m['n_sobre']} por encima. "
+        )
+    resumen += (
+        f"En cuanto al avance, {m['n_finalizadas']} obras están finalizadas "
+        f"({pct(m['n_finalizadas'] / m['n'] * 100 if m['n'] else 0)}), "
+        f"{m['n_ejecucion']} en ejecución, {m['n_devueltas']} devueltas por ofertas elevadas "
+        f"y {m['n_sin_adj']} sin adjudicar."
+    )
+    p = doc.add_paragraph(resumen)
+    p.paragraph_format.space_after = Pt(8)
+    for run in p.runs:
+        run.font.size = Pt(9.5)
+        run.font.name = FUENTE
+
+    hdr = ["Indicador", "Valor", "Detalle"]
+    filas = [
+        ["Obras / sub-obras", str(m["n"]),
+         f"{m['n_expedientes']} expedientes · {m['n_localidades']} distritos"],
+        ["Monto oficial", money(m["tot_of"]), "presupuesto de referencia"],
+        ["Monto adjudicado", money(m["tot_adj"]), f"{m['n_con_adj']} obras con adjudicación"],
+        ["Ahorro total", money(m["dif_total"]), f"{pct(m['dif_pct'])} del monto oficial"],
+        ["Ahorro medio por obra", pct(m["ahorro_medio"]),
+         f"mediana {pct(m['ahorro_mediano'])} · {m['n_con_adj']} obras"],
+        ["Obras finalizadas", str(m["n_finalizadas"]),
+         pct(m["n_finalizadas"] / m["n"] * 100 if m["n"] else 0)],
+        ["Plazo medio de ejecución", f"{m['plazo_medio']:.0f} días" if m["plazo_medio"] else "—",
+         f"mediana {m['plazo_mediano']:.0f} días · {len(m['plazos'])} obras"
+         if m["plazo_mediano"] else "sin datos"],
+    ]
+    tabla_datos(doc, hdr, filas, anchos=[4.8, 3.7, 8.5],
+                alinear=("left", "right", "left"), limite_texto=52)
+
+    # ------------------------------------------------------------------
+    # 2 · Distritos
+    # ------------------------------------------------------------------
+    titulo_seccion(doc, "2", "Obras por distrito")
+    items = [(k, v["n"], PALETA[i % len(PALETA)]) for i, (k, v) in enumerate(dist)]
+    imagen(doc, graf_dona(items, str(m["n"]), "obras"), 16.0)
+    nota(doc, "Figura 1. Participación de cada distrito sobre el total de sub-obras.")
+
+    subtitulo(doc, "Detalle por distrito")
+    filas = []
+    for k, v in dist:
+        ah = statistics.mean(v["ahorros"]) if v["ahorros"] else None
+        filas.append([
+            k, str(v["n"]), pct(v["n"] / m["n"] * 100 if m["n"] else 0),
+            money(v["of"]), pct(v["of"] / m["tot_of"] * 100 if m["tot_of"] else 0),
+            money(v["adj"]) if v["adj"] else "—",
+            pct(ah) if ah is not None else "—",
+            pct(v["n_fin"] / v["n"] * 100 if v["n"] else 0),
+        ])
+    tabla_datos(doc,
+                ["Distrito", "Obras", "% obras", "Monto oficial", "% monto",
+                 "Monto adjudicado", "Ahorro", "% final."],
+                filas, anchos=[3.0, 1.4, 1.6, 2.9, 1.5, 2.9, 2.0, 1.7],
+                alinear=("left", "right", "right", "right", "right", "right",
+                         "right", "right"), size=8)
+    nota(doc, "Los porcentajes de ahorro se calculan sólo sobre obras con monto adjudicado.")
+
+    imagen(doc, graf_barras_h(
+        [(k, v["of"], PALETA[i % len(PALETA)], "$ " + mm(v["of"]))
+         for i, (k, v) in enumerate(sorted(m["por_distrito"].items(),
+                                           key=lambda kv: -kv[1]["of"]))],
+        ""), 17.0)
+    nota(doc, "Figura 2. Importe licitado acumulado en cada distrito.")
+
+    # ------------------------------------------------------------------
+    # 3 · Estados
+    # ------------------------------------------------------------------
+    titulo_seccion(doc, "3", "Estado de las obras")
+    est = sorted(m["por_estado"].items(), key=lambda kv: -kv[1]["n"])
+    items = [(ETIQUETA_ESTADO.get(k, k), v["n"], COLOR_ESTADO.get(k, PALETA[i % len(PALETA)]))
+             for i, (k, v) in enumerate(est)]
+    imagen(doc, graf_dona(items, pct(m["n_finalizadas"] / m["n"] * 100 if m["n"] else 0, 0),
+                          "finalizadas"), 16.0)
+    nota(doc, "Figura 3. Distribución de las sub-obras según el estado informado.")
+
+    filas = [[ETIQUETA_ESTADO.get(k, k), str(v["n"]),
+              pct(v["n"] / m["n"] * 100 if m["n"] else 0), money(v["of"]),
+              money(v["adj"]) if v["adj"] else "—",
+              money(v["of"] - v["adj"]) if v["adj"] else "—"]
+             for k, v in est]
+    tabla_datos(doc, ["Estado", "Obras", "% obras", "Monto oficial", "Monto adjudicado", "Ahorro"],
+                filas, anchos=[3.6, 1.7, 1.9, 3.4, 3.4, 3.0],
+                alinear=("left", "right", "right", "right", "right", "right"),
+                limite_texto=24)
+
+    obs = Counter(r["observacion"] for r in rows if r.get("observacion"))
+    if obs:
+        subtitulo(doc, "Motivos de devolución / cierre de concurso")
+        for k, v in obs.most_common():
+            p = doc.add_paragraph(style="List Bullet")
+            p.paragraph_format.space_after = Pt(1)
+            r = p.add_run(f"{k}: ")
+            r.font.size = Pt(9)
+            r.font.name = FUENTE
+            r = p.add_run(f"{v} {'obra' if v == 1 else 'obras'}")
+            r.font.size = Pt(9)
+            r.font.bold = True
+            r.font.name = FUENTE
+
+    subtitulo(doc, "Matriz distrito × estado (cantidad de obras)")
+    cols = [ETIQUETA_ESTADO.get(k, k) for k, _ in est]
+    datos = {}
+    for k, v in m["por_distrito"].items():
+        for ek, ev in v["estados"].items():
+            datos[(k, ETIQUETA_ESTADO.get(ek, ek))] = ev
+    filas = [[k] + [str(datos.get((k, c), 0)) for c in cols] for k, _ in dist]
+    tabla_datos(doc, ["Distrito"] + cols, filas,
+                anchos=[3.4] + [round(13.6 / max(1, len(cols)), 2)] * len(cols),
+                alinear=("left",) + tuple("right" for _ in cols))
+
+    # ------------------------------------------------------------------
+    # 4 · Oficial vs adjudicado
+    # ------------------------------------------------------------------
+    titulo_seccion(doc, "4", "Monto oficial vs. monto adjudicado")
+    p = doc.add_paragraph()
+    r = p.add_run(
+        f"La diferencia entre el monto oficial y el adjudicado alcanza "
+        f"{money(m['dif_total'])}, equivalente al {pct(m['dif_pct'])} del monto oficial "
+        f"total. De las {m['n_con_adj']} obras comparables, {m['n_bajo']} se adjudicaron "
+        f"por debajo del presupuesto oficial, {m['n_sobre']} por encima y {m['n_igual']} "
+        f"sin diferencia.")
+    r.font.size = Pt(9.5)
+    r.font.name = FUENTE
+
+    imagen(doc, graf_comparacion(m["tot_of"], m["tot_adj"]), 17.0)
+    nota(doc, "Figura 4. Comparación de los montos totales del listado.")
+
+    imagen(doc, graf_barras_h(
+        [(k, abs(statistics.mean(v["ahorros"])) if v["ahorros"] else 0,
+          "#198754", pct(statistics.mean(v["ahorros"])) if v["ahorros"] else "—")
+         for k, v in sorted(m["por_distrito"].items(),
+                            key=lambda kv: -(statistics.mean(kv[1]["ahorros"])
+                                             if kv[1]["ahorros"] else 0))],
+        ""), 17.0)
+    nota(doc, "Figura 5. Promedio de (oficial − adjudicado) / oficial por distrito.")
+
+    subtitulo(doc, "Mayores desvíos (negativo = adjudicado por encima del oficial)")
+    desvios = sorted([(r, r["ahorro_pct"]) for r in rows
+                      if r.get("ahorro_pct") is not None], key=lambda x: x[1])[:10]
+    filas = [[r["expte"], r["distrito"], G.corta(r.get("contratista") or "—", 26),
+              money(r["monto_oficial"]), money(r["monto_adjudicado"]), pct(a)]
+             for r, a in desvios]
+    tabla_datos(doc, ["Expte", "Distrito", "Contratista", "Monto oficial",
+                      "Monto adjudicado", "Desvío"],
+                filas, anchos=[1.6, 2.3, 4.6, 2.9, 2.9, 1.7],
+                alinear=("left", "left", "left", "right", "right", "right"),
+                size=7.8, limite_texto=24)
+
+    subtitulo(doc, "Dispersión: monto oficial y porcentaje de ahorro")
+    imagen(doc, graf_dispersion(rows), 17.0)
+    nota(doc, "Figura 6. Cada punto es una obra; el color indica el estado.")
+
+    # ------------------------------------------------------------------
+    # 5 · Contratistas
+    # ------------------------------------------------------------------
+    titulo_seccion(doc, "5", "Contratistas")
+    por_monto = sorted(m["por_contratista"].items(), key=lambda kv: -kv[1]["adj"])[:10]
+    imagen(doc, graf_barras_h(
+        [(k, v["adj"], PALETA[i % len(PALETA)], "$ " + mm(v["adj"]))
+         for i, (k, v) in enumerate(por_monto)],
+        ""), 17.0)
+    nota(doc, f"Figura 7. {m['n_contratistas']} contratistas identificados en el listado.")
+
+    filas = []
+    for k, v in por_monto:
+        ah = statistics.mean(v["ahorros"]) if v["ahorros"] else None
+        filas.append([G.corta(k, 30), str(v["n"]), money(v["adj"]),
+                      pct(v["adj"] / m["tot_adj"] * 100 if m["tot_adj"] else 0),
+                      pct(ah) if ah is not None else "—"])
+    tabla_datos(doc, ["Contratista", "Obras", "Monto adjudicado", "% del total",
+                      "Ahorro medio"],
+                filas, anchos=[6.4, 1.6, 3.5, 2.3, 2.2],
+                alinear=("left", "right", "right", "right", "right"),
+                limite_texto=30)
+
+    # ------------------------------------------------------------------
+    # 6 · Evolución y composición
+    # ------------------------------------------------------------------
+    titulo_seccion(doc, "6", "Evolución y composición")
+    subtitulo(doc, "Obras cargadas por mes")
+    items = []
+    for key in sorted(m["por_mes"]):
+        y, mo = key.split("-")
+        items.append((f"{MESES[int(mo) - 1]}{y[2:]}", m["por_mes"][key]["n"], "#0D6EFD"))
+    imagen(doc, graf_barras_v(items), 17.0)
+    nota(doc, "Figura 8. Cantidad de sub-obras según la fecha de carga del expediente.")
+
+    tipos = sorted(m["por_tipo"].items(), key=lambda kv: -kv[1]["n"])
+    imagen(doc, graf_dona(
+        [(k, v["n"], COLOR_TIPO_DOCX.get(k, "#ADB5BD")) for k, v in tipos],
+        str(m["n_mmto"]), "mantenimiento"), 17.0)
+    nota(doc, f"Figura 9. Obra particular vs. mantenimiento (MMTO). "
+              f"Mantenimiento: {money(m['of_mmto'])} oficiales.")
+
+    if m["plazos"]:
+        subtitulo(doc, "Plazos de ejecución")
+        p = doc.add_paragraph()
+        r = p.add_run(f"Plazo medio: {m['plazo_medio']:.0f} días · mediana "
+                      f"{m['plazo_mediano']:.0f} días · {len(m['plazos'])} obras con ambas "
+                      f"fechas informadas (inicio y fin).")
+        r.font.size = Pt(9.5)
+        r.font.name = FUENTE
+        tramos = [("≤ 30 d", sum(1 for d in m["plazos"] if d <= 30), "#20C997"),
+                  ("31-60 d", sum(1 for d in m["plazos"] if 30 < d <= 60), "#0D6EFD"),
+                  ("61-90 d", sum(1 for d in m["plazos"] if 60 < d <= 90), "#FD7E14"),
+                  ("91-180 d", sum(1 for d in m["plazos"] if 90 < d <= 180), "#6F42C1"),
+                  ("> 180 d", sum(1 for d in m["plazos"] if d > 180), "#DC3545")]
+        imagen(doc, graf_barras_v(tramos), 16.0)
+        nota(doc, "Figura 10. Cantidad de obras por rango de duración (días corridos).")
+
+    # ------------------------------------------------------------------
+    # 7 · Obras más relevantes
+    # ------------------------------------------------------------------
+    titulo_seccion(doc, "7", "Obras más relevantes por monto")
+    top = sorted([r for r in rows if r.get("monto_oficial")],
+                 key=lambda r: -r["monto_oficial"])[:12]
+    filas = [[r["expte"], r["distrito"], G.corta(r["descripcion"] or r["direccion"] or "", 70),
+              money(r["monto_oficial"]), money(r["monto_adjudicado"]) if r["monto_adjudicado"] else "—",
+              pct(r["ahorro_pct"]), ETIQUETA_ESTADO.get(r["estado"], r["estado"])]
+             for r in top]
+    tabla_datos(doc, ["Expte", "Distrito", "Obra", "Oficial", "Adjudicado", "Ahorro", "Estado"],
+                filas, anchos=[1.5, 1.9, 6.2, 2.6, 2.6, 1.3, 1.9],
+                alinear=("left", "left", "left", "right", "right", "right", "left"),
+                size=7.5, limite_texto=62)
+
+    # ------------------------------------------------------------------
+    # 8 · Notas metodológicas
+    # ------------------------------------------------------------------
+    titulo_seccion(doc, "8", "Notas metodológicas")
+    notas = [
+        f"Fuente: {meta.get('archivo', 'listado de obras')} "
+        f"({meta.get('paginas', '?')} páginas). Extracción automática por coordenadas del PDF.",
+        f"Unidad de análisis: sub-obra (una fila del listado). Un expediente puede contener "
+        f"varias sub-obras ({m['n_expedientes']} expedientes → {m['n']} sub-obras).",
+        "Monto oficial y adjudicado: suma de los importes declarados. El ahorro se calcula "
+        "como monto oficial − monto adjudicado; un valor negativo indica adjudicación por "
+        "encima del presupuesto oficial.",
+        f"Cobertura de la comparación: {m['n_con_adj']} de {m['n']} sub-obras tienen ambos "
+        f"montos; las restantes ({m['n'] - m['n_con_adj']}) no tienen adjudicación "
+        f"(devueltas o sin adjudicar) y quedan fuera de los porcentajes de ahorro.",
+        "Distrito: columna «Distrito» del listado (" + ", ".join(k for k, _ in dist) + ").",
+        "MMTO: las filas con código MMTO corresponden a intervenciones de mantenimiento, "
+        "no a obras de concurso.",
+    ]
+    for n in notas:
+        p = doc.add_paragraph(style="List Bullet")
+        p.paragraph_format.space_after = Pt(2)
+        r = p.add_run(n)
+        r.font.size = Pt(9)
+        r.font.name = FUENTE
+
+    # ------------------------------------------------------------------
+    # Anexo (horizontal): detalle completo
+    # ------------------------------------------------------------------
+    sec = doc.add_section(WD_SECTION.NEW_PAGE)
+    configurar_seccion(sec, encabezado, pie_izq, horizontal=True)
+    titulo_seccion(doc, "A", "Anexo · detalle completo de obras")
+    nota(doc, f"{m['n']} sub-obras ordenadas por expediente. "
+              f"Los importes se expresan en pesos.", size=8.5)
+
+    filas = [[r["expte"], r.get("concurso_compras") or "—",
+              G.fecha_ar(r.get("fecha_carga")), r["distrito"], r.get("tipo", ""),
+              ETIQUETA_ESTADO.get(r["estado"], r["estado"]),
+              G.corta(r.get("descripcion") or "", 95),
+              money(r.get("monto_oficial")), money(r.get("monto_adjudicado")) if r.get("monto_adjudicado") else "—",
+              pct(r.get("ahorro_pct")), G.corta(r.get("contratista") or "—", 24)]
+             for r in rows]
+    tabla_datos(doc, ["Expte", "Concurso", "Carga", "Distrito", "Tipo", "Estado",
+                      "Descripción", "Oficial", "Adjudicado", "Ahorro", "Contratista"],
+                filas, anchos=[1.4, 2.5, 2.0, 2.2, 2.2, 1.9, 7.5, 2.3, 2.3, 1.4, 2.9],
+                alinear=("left", "left", "left", "left", "left", "left", "left",
+                         "right", "right", "right", "left"), size=6.4,
+                limite_texto=100)
+
+    return doc
+
+
+COLOR_TIPO_DOCX = {"Obra particular": "#0D6EFD", "Mantenimiento": "#20C997"}
+
+
+# ---------------------------------------------------------------------------
+# API + CLI
+# ---------------------------------------------------------------------------
+def generar(rows: list[dict], meta: dict, anio: str | None = None,
+            titulo: str | None = None) -> io.BytesIO:
+    """Devuelve el .docx en memoria."""
+    doc = construir(rows, meta, anio=anio, titulo=titulo)
+    limpiar(doc)
+    buf = io.BytesIO()
+    doc.save(buf)
+    buf.seek(0)
+    return buf
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description="Genera el informe en Word (A4)")
+    ap.add_argument("-i", "--input", default="datos/obras.json")
+    ap.add_argument("-o", "--output", default="informes/informe_zona_oeste.docx")
+    ap.add_argument("--anio", default=None, help="año del encabezado (por defecto, el de los datos)")
+    args = ap.parse_args(argv)
+
+    with open(args.input, encoding="utf-8") as fh:
+        data = json.load(fh)
+    rows, meta = data["obras"], data.get("meta", {})
+
+    buf = generar(rows, meta, anio=args.anio)
+    os.makedirs(os.path.dirname(args.output) or ".", exist_ok=True)
+    with open(args.output, "wb") as fh:
+        fh.write(buf.getvalue())
+    print(f"Informe Word generado: {args.output} "
+          f"({len(buf.getvalue()) / 1024:.0f} KB, {len(rows)} obras)")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
