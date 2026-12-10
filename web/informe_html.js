@@ -426,12 +426,23 @@ function jsify(v) {
 
 /** Inyecta la inicialización de Chart.js en el HTML del informe. */
 function conGraficos(html, charts) {
+  // Las opciones de los gráficos se serializan con sus funciones, pero esas
+  // funciones llaman a los formateadores del módulo: hay que redefinirlos en
+  // el ámbito del informe generado.
+  const previos = `const money = ${jsify(money)};
+const mm = ${jsify(mm)};
+const pct = ${jsify(pct)};
+const num = ${jsify(num)};
+const corta = ${jsify(corta)};`;
+
   const init = `<script>
 (function(){
   if(!window.Chart) return;
+  ${previos}
   const CHARTS = ${jsify(charts)};
   Chart.defaults.font.family = 'system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif';
   Chart.defaults.font.size = 11;
+  Chart.defaults.maintainAspectRatio = false;
   Chart.defaults.color = '#475569';
   CHARTS.forEach(function(pair){
     const el = document.getElementById(pair[0]);
@@ -465,6 +476,7 @@ header.hero{background:linear-gradient(135deg,#0b2a5b 0%,#0d6efd 55%,#20c997 130
 .card h3{margin:0 0 2px;font-size:15.5px;letter-spacing:-.2px}
 .card-sub{margin:0 0 12px;color:var(--muted);font-size:12.5px}
 .chart-box{position:relative;height:260px}
+.chart-box canvas{margin:0 auto}
 .tabla-wrap{overflow:auto;max-height:560px;border:1px solid var(--line);border-radius:12px}
 table{border-collapse:collapse;width:100%;font-size:12.5px;background:#fff}
 thead th{position:sticky;top:0;background:#f8fafc;text-align:left;padding:9px 10px;font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:#475569;border-bottom:1px solid var(--line);white-space:nowrap;z-index:1}
