@@ -12,6 +12,7 @@
 import {
   money, mm, pct, num, fechaAR, corta, metrics, detectarAnio,
   ETIQUETA_ESTADO, COLOR_ESTADO, COLOR_TIPO, PALETA, MESES,
+  CATEGORIAS, CATEGORIA_COLOR, categoria, motivoCorto,
   distOrdenado, estadoOrdenado,
 } from "./metrics.js";
 
@@ -488,7 +489,12 @@ export async function buildDocx(rows, meta, opciones = {}) {
   };
 
   /* ------------------------------------------- carátula (1.ª página) */
-  const tituloInforme = opciones.titulo || "Informe de obras";
+  // Cuando el informe abarca un solo distrito se indica en el título/portada.
+  const distritos = Array.isArray(opciones.distritos) ? opciones.distritos : null;
+  const unDistrito = distritos && distritos.length === 1 ? distritos[0] : null;
+  const tituloInforme = unDistrito
+    ? `Informe de obras · Distrito ${unDistrito}`
+    : (opciones.titulo || "Informe de obras");
   // Los párrafos vacíos no sirven para separar: se usa espaciado real.
   const lineaCaratula = (texto, opts = {}) => new Paragraph({
     alignment: AlignmentType.CENTER,
@@ -514,6 +520,9 @@ export async function buildDocx(rows, meta, opciones = {}) {
       lineaCaratula("Gerencia Zona Oeste", { size: 22, bold: true, color: "0D6EFD", despues: 14 }),
       lineaCaratula(tituloInforme.toUpperCase(), { size: 24, bold: true, antes: 22 }),
       lineaCaratula(`Ejercicio ${anio}`, { size: 14, color: GRIS_TXT, antes: 6 }),
+      ...(distritos && distritos.length && !unDistrito
+        ? [lineaCaratula(`Distritos: ${distritos.join(" · ")}`, { size: 12, color: GRIS_TXT, antes: 6 })]
+        : []),
       lineaCaratula("Distritos, estados, montos oficiales y adjudicados, contratistas y plazos",
         { size: 10.5, color: GRIS_TXT, antes: 110 }),
       lineaCaratula(`${m.n} sub-obras · ${m.nExpedientes} expedientes`,
@@ -602,7 +611,7 @@ export async function buildDocx(rows, meta, opciones = {}) {
     [3.6, 1.7, 1.9, 3.4, 3.4, 3.0], ["l", "r", "r", "r", "r", "r"], 8.5, 24));
 
   const obs = {};
-  rows.forEach((r) => { if (r.observacion) obs[r.observacion] = (obs[r.observacion] || 0) + 1; });
+  rows.forEach((r) => { const mo = motivoCorto(r.observacion); if (mo) obs[mo] = (obs[mo] || 0) + 1; });
   if (Object.keys(obs).length) {
     cuerpo.push(subtitulo("Motivos de devolución / cierre de concurso"));
     Object.entries(obs).sort((a, b) => b[1] - a[1]).forEach(([k, v]) => {
@@ -633,14 +642,11 @@ export async function buildDocx(rows, meta, opciones = {}) {
     `La diferencia entre el monto oficial y el adjudicado alcanza ${money(m.difTotal)}, equivalente al ${pct(m.difPct)} ` +
     `del monto oficial total. De las ${m.nConAdj} obras comparables, ${m.nBajo} se adjudicaron por debajo del presupuesto ` +
     `oficial, ${m.nSobre} por encima y ${m.nIgual} sin diferencia.`, { size: 10, after: 140 }));
-  cuerpo.push(imagen(grafComparacion(m.totOf, m.totAdj), 16, 3.4));
-  cuerpo.push(notaFigura("Figura 4. Comparación de los montos totales del listado."));
-
   const ahorroDist = Object.entries(m.porDistrito)
     .map(([k, v]) => ({ label: k, value: Math.abs(media(v.ahorros) || 0), color: "#198754", txt: pct(media(v.ahorros)) }))
     .sort((a, b) => b.value - a.value);
   cuerpo.push(imagen(grafBarrasH(ahorroDist.map((d) => ({ ...d, texto: d.txt || pct(d.value) })), (v) => pct(v, 0)), 16, Math.max(2.0, 0.62 * ahorroDist.length + 1.0)));
-  cuerpo.push(notaFigura("Figura 5. Promedio de (oficial − adjudicado) / oficial por distrito."));
+  cuerpo.push(notaFigura("Figura 4. Promedio de (oficial − adjudicado) / oficial por distrito."));
 
   cuerpo.push(subtitulo("Mayores desvíos (negativo = adjudicado por encima del oficial)"));
   const desv = rows.filter((r) => r.ahorro_pct !== null).sort((a, b) => a.ahorro_pct - b.ahorro_pct).slice(0, 10);
@@ -656,7 +662,7 @@ export async function buildDocx(rows, meta, opciones = {}) {
     `porcentaje de ahorro obtenido, para ver de un vistazo cuántas lograron cada nivel de mejora.`,
     { size: 10, after: 100 }));
   cuerpo.push(imagen(grafTramos(m.tramosAhorro), 16, 6.4));
-  cuerpo.push(notaFigura("Figura 6. Cantidad de obras según el porcentaje de ahorro sobre el monto oficial."));
+  cuerpo.push(notaFigura("Figura 5. Cantidad de obras según el porcentaje de ahorro sobre el monto oficial."));
 
   // Ranking de empresas con mejor ahorro
   cuerpo.push(subtitulo("Ranking de empresas con mejor ahorro"));
@@ -676,7 +682,7 @@ export async function buildDocx(rows, meta, opciones = {}) {
       label: `${r.contratista}`, value: Math.abs(r.ahorro), color: PALETA[i % PALETA.length],
       texto: pct(r.ahorro),
     })), (v) => pct(v, 0)), 16, Math.max(2.6, 0.62 * Math.min(10, m.rankingAhorro.length) + 0.9)));
-    cuerpo.push(notaFigura("Figura 6b. Ahorro promedio por empresa respecto del precio oficial."));
+    cuerpo.push(notaFigura("Figura 5b. Ahorro promedio por empresa respecto del precio oficial."));
   } else {
     cuerpo.push(parrafo("No hay empresas con suficientes obras comparables para armar el ranking.",
       { size: 10, italic: true, color: GRIS_TXT }));
@@ -687,7 +693,7 @@ export async function buildDocx(rows, meta, opciones = {}) {
   const porMonto = Object.entries(m.porContratista).sort((a, b) => b[1].adj - a[1].adj).slice(0, 10);
   cuerpo.push(imagen(grafBarrasH(porMonto.map(([k, v], i) => ({ label: k, value: v.adj, color: PALETA[i % PALETA.length], texto: "$ " + mm(v.adj) })), (v) => "$ " + mm(v)),
     16, Math.max(2.6, 0.62 * porMonto.length + 0.9)));
-  cuerpo.push(notaFigura(`Figura 7. ${m.nContratistas} contratistas identificados en el listado.`));
+  cuerpo.push(notaFigura(`Figura 6. ${m.nContratistas} contratistas identificados en el listado.`));
   cuerpo.push(tabla(["Contratista", "Obras", "Monto adjudicado", "% del total", "Ahorro medio"],
     porMonto.map(([k, v]) => [corta(k, 30), num(v.n), money(v.adj), pct(v.adj / m.totAdj * 100), pct(media(v.ahorros))]),
     [6.4, 1.6, 3.5, 2.3, 2.2], ["l", "r", "r", "r", "r"], 8.5, 32));
@@ -700,12 +706,39 @@ export async function buildDocx(rows, meta, opciones = {}) {
     const [y, mo] = k.split("-");
     return { label: `${MESES[+mo - 1]}${y.slice(2)}`, value: m.porMes[k].n, color: "#0D6EFD" };
   })), 16, 6.2));
-  cuerpo.push(notaFigura("Figura 8. Cantidad de sub-obras según la fecha de carga del expediente."));
+  cuerpo.push(notaFigura("Figura 7. Cantidad de sub-obras según la fecha de carga del expediente."));
 
-  const tipos = Object.entries(m.porTipo).sort((a, b) => b[1].n - a[1].n);
-  cuerpo.push(imagen(grafDona(tipos.map(([k, v]) => ({ label: k, value: v.n, color: COLOR_TIPO[k] || "#ADB5BD" })),
+  // Categorías de obra (inversión, podas, limpieza de traza, mantenimiento,
+  // mandatorias y Secretaría de Energía).
+  const cats = CATEGORIAS.filter((c) => m.porCategoria[c])
+    .map((c) => [c, m.porCategoria[c]]);
+  cuerpo.push(subtitulo("Categoría de las obras"));
+  cuerpo.push(parrafo(
+    "Se clasifican según la columna «Solicitado por»: las pedidas por Distribución / ENERSA / Dist. " +
+    "son de inversión y dentro de ellas se separan limpieza de traza, podas (sin otras tareas) y " +
+    "mantenimiento (MMTO); las pedidas por un cliente son mandatorias y las de la Secretaría de " +
+    "Energía se informan aparte.", { size: 10, after: 100 }));
+  cuerpo.push(imagen(grafDona(cats.map(([k, v]) => ({ label: k, value: v.n, color: CATEGORIA_COLOR[k] || "#ADB5BD" })),
     { anchoCm: 12.0 }), 12.0, 9.2));
-  cuerpo.push(notaFigura(`Figura 9. Obras mandatorias vs. mantenimiento (MMTO). Mantenimiento: ${money(m.ofMmto)} oficiales.`));
+  cuerpo.push(notaFigura("Figura 8. Composición de las obras por categoría."));
+  cuerpo.push(imagen(grafBarrasH(cats.map(([k, v]) => ({
+    label: k, value: v.of, color: "#6F42C1", texto: "$ " + mm(v.of),
+  })), (v) => "$ " + mm(v)), 16, Math.max(2.2, 0.55 * cats.length + 1.0)));
+  cuerpo.push(notaFigura("Figura 8b. Monto oficial por categoría de obra."));
+  cuerpo.push(tabla(["Categoría", "Obras", "% obras", "Monto oficial", "% monto", "Monto adjudicado", "Ahorro medio"],
+    cats.map(([k, v]) => [k, num(v.n), pct(v.n / m.n * 100), money(v.of), pct(v.of / m.totOf * 100),
+      v.adj ? money(v.adj) : "—", pct(media(v.ahorros))]),
+    [3.4, 1.4, 1.5, 2.9, 1.5, 3.5, 2.2], ["l", "r", "r", "r", "r", "r", "r"], 8.5, 26));
+  // Matriz categoría × distrito
+  const distNombres = dist.map(([k]) => k);
+  const matCat = {};
+  rows.forEach((r) => {
+    const k = `${categoria(r)}|${r.distrito}`;
+    matCat[k] = (matCat[k] || 0) + 1;
+  });
+  cuerpo.push(tabla(["Categoría", ...distNombres, "Total"],
+    cats.map(([c, v]) => [c, ...distNombres.map((d) => num(matCat[`${c}|${d}`] || 0)), num(v.n)]),
+    [4.6, ...distNombres.map(() => 72 / 10), 1.8], ["l", ...distNombres.map(() => "r"), "r"], 8.5, 24));
 
   if (m.plazos.length) {
     cuerpo.push(subtitulo("Plazos de ejecución"));
@@ -716,7 +749,7 @@ export async function buildDocx(rows, meta, opciones = {}) {
     cuerpo.push(imagen(grafBarrasV(tramos.map(([l, a, b, c]) => ({
       label: l, value: m.plazos.filter((d) => d > a && d <= b).length, color: c,
     }))), 15, 5.2));
-    cuerpo.push(notaFigura("Figura 10. Cantidad de obras por rango de duración (días corridos)."));
+    cuerpo.push(notaFigura("Figura 9. Cantidad de obras por rango de duración (días corridos)."));
   }
 
   // 7 · Top obras
@@ -773,8 +806,8 @@ export async function buildDocx(rows, meta, opciones = {}) {
       seccion("A", "Anexo · detalle completo de obras"),
       parrafo(`${m.n} sub-obras ordenadas por expediente. Los importes se expresan en pesos.`,
         { size: 9, italic: true, color: GRIS_TXT, after: 140 }),
-      tabla(["Expte", "Concurso", "Carga", "Distrito", "Tipo", "Estado", "Descripción", "Oficial", "Adjudicado", "Ahorro", "Contratista"],
-        rows.map((r) => [r.expte, r.concurso_compras || "—", fechaAR(r.fecha_carga), r.distrito, r.tipo || "",
+      tabla(["Expte", "Concurso", "Carga", "Distrito", "Categoría", "Estado", "Descripción", "Oficial", "Adjudicado", "Ahorro", "Contratista"],
+        rows.map((r) => [r.expte, r.concurso_compras || "—", fechaAR(r.fecha_carga), r.distrito, categoria(r),
           ETIQUETA_ESTADO[r.estado] || r.estado, corta(r.descripcion || "", 100), money(r.monto_oficial),
           r.monto_adjudicado !== null ? money(r.monto_adjudicado) : "—", pct(r.ahorro_pct),
           corta(r.contratista || "—", 26)]),

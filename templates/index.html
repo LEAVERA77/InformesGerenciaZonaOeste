@@ -71,6 +71,11 @@
   footer{text-align:center;color:var(--muted);font-size:12px;padding:10px 0 30px}
   .opcion{display:flex;gap:9px;align-items:center;margin:10px 0 4px;font-size:13.5px;color:#475569;cursor:pointer}
   .opcion input{width:15px;height:15px;accent-color:#0d6efd;cursor:pointer}
+  .distritos{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0 2px}
+  .distritos label{display:flex;align-items:center;gap:7px;padding:7px 12px;border:1px solid #dfe4ee;
+    border-radius:999px;background:#fff;font-size:13px;color:#334155;cursor:pointer}
+  .distritos input{width:15px;height:15px;accent-color:#0d6efd;cursor:pointer}
+  .distritos .todos{border-style:dashed}
 </style>
 </head>
 <body>
@@ -103,6 +108,13 @@
     <div class="fila">
       <input type="text" id="titulo" placeholder="Título del informe (opcional)">
       <button id="generar" disabled>Generar informe</button>
+    </div>
+    <p class="etiqueta" style="margin:14px 0 0;font-size:12.5px;color:#64748b">Distritos a incluir</p>
+    <div class="distritos" role="group" aria-label="Distritos a incluir">
+      <label for="d-parana"><input type="checkbox" class="distrito" id="d-parana" value="Paraná" checked>Paraná</label>
+      <label for="d-nogoya"><input type="checkbox" class="distrito" id="d-nogoya" value="Nogoyá" checked>Nogoyá</label>
+      <label for="d-mgrande"><input type="checkbox" class="distrito" id="d-mgrande" value="María Grande" checked>María Grande</label>
+      <label class="todos" for="d-todos"><input type="checkbox" id="d-todos" checked><span>Los tres juntos</span></label>
     </div>
     <label class="opcion" for="anexo">
       <input type="checkbox" id="anexo" checked>
@@ -185,12 +197,24 @@
     file=null; input.value=''; box.classList.remove('on'); bGen.disabled=true;
   });
 
+  const cajas = [...document.querySelectorAll('.distrito')];
+  const todos = document.getElementById('d-todos');
+  cajas.forEach((c)=>c.addEventListener('change', ()=>{
+    if(!cajas.some((x)=>x.checked)) cajas.forEach((x)=>x.checked=true);
+    todos.checked = cajas.every((x)=>x.checked);
+  }));
+  todos.addEventListener('change', ()=>{ cajas.forEach((x)=>x.checked=todos.checked); });
+
   bGen.addEventListener('click', ()=>{
     if(!file) return;
     const fd = new FormData();
     fd.append('pdf', file);
     fd.append('titulo', document.getElementById('titulo').value || '');
     fd.append('anexo', document.getElementById('anexo').checked ? '1' : '0');
+    const marcados = [...document.querySelectorAll('.distrito')].filter((c)=>c.checked);
+    // si no queda ninguno tildado se incluyen los tres
+    (marcados.length ? marcados : [...document.querySelectorAll('.distrito')])
+      .forEach((c)=>fd.append('distrito', c.value));
 
     bGen.disabled = true;
     barra.classList.add('on'); barra.firstElementChild.style.width = '15%';

@@ -60,6 +60,11 @@ PALETA = G.PALETTE
 COLOR_ESTADO = G.COLOR_ESTADO
 ETIQUETA_ESTADO = G.ETIQUETA_ESTADO
 MESES = G.MESES
+CATEGORIAS = G.CATEGORIAS
+CATEGORIA_COLOR = G.CATEGORIA_COLOR
+categoria = G.categoria
+motivo_corto = G.motivo_corto
+share = G.share
 
 
 # ---------------------------------------------------------------------------
@@ -811,7 +816,8 @@ def construir(rows: list[dict], meta: dict, anio: str | None = None,
                 alinear=("left", "right", "right", "right", "right", "right"),
                 limite_texto=24)
 
-    obs = Counter(r["observacion"] for r in rows if r.get("observacion"))
+    obs = Counter(motivo_corto(r["observacion"]) for r in rows if r.get("observacion"))
+    obs.pop("", None)
     if obs:
         subtitulo(doc, "Motivos de devolución / cierre de concurso")
         for k, v in obs.most_common():
@@ -850,9 +856,6 @@ def construir(rows: list[dict], meta: dict, anio: str | None = None,
     r.font.size = Pt(9.5)
     r.font.name = FUENTE
 
-    imagen(doc, graf_comparacion(m["tot_of"], m["tot_adj"]), 17.0)
-    nota(doc, "Figura 4. Comparación de los montos totales del listado.")
-
     imagen(doc, graf_barras_h(
         [(k, abs(statistics.mean(v["ahorros"])) if v["ahorros"] else 0,
           "#198754", pct(statistics.mean(v["ahorros"])) if v["ahorros"] else "—")
@@ -860,7 +863,7 @@ def construir(rows: list[dict], meta: dict, anio: str | None = None,
                             key=lambda kv: -(statistics.mean(kv[1]["ahorros"])
                                              if kv[1]["ahorros"] else 0))],
         ""), 17.0)
-    nota(doc, "Figura 5. Promedio de (oficial − adjudicado) / oficial por distrito.")
+    nota(doc, "Figura 4. Promedio de (oficial − adjudicado) / oficial por distrito.")
 
     # Cómo se reparte el ahorro (reemplaza al gráfico de dispersión)
     subtitulo(doc, "Cómo se reparte el ahorro entre las obras")
@@ -873,7 +876,7 @@ def construir(rows: list[dict], meta: dict, anio: str | None = None,
     r.font.name = FUENTE
     imagen(doc, graf_barras_v(
         [(t["etiqueta"], t["n"], t["color"]) for t in m["tramos_ahorro"]]), 16.0)
-    nota(doc, "Figura 6. Cantidad de obras según el porcentaje de ahorro sobre el monto oficial.")
+    nota(doc, "Figura 5. Cantidad de obras según el porcentaje de ahorro sobre el monto oficial.")
 
     # Ranking de empresas con mejor ahorro
     subtitulo(doc, "Ranking de empresas con mejor ahorro")
@@ -899,7 +902,7 @@ def construir(rows: list[dict], meta: dict, anio: str | None = None,
         imagen(doc, graf_barras_h(
             [(r_["contratista"], abs(r_["ahorro"]), PALETA[i % len(PALETA)], pct(r_["ahorro"]))
              for i, r_ in enumerate(ranking[:10])], "", ancho=7.0), 16.0)
-        nota(doc, "Figura 6b. Ahorro promedio por empresa respecto del precio oficial.")
+        nota(doc, "Figura 5b. Ahorro promedio por empresa respecto del precio oficial.")
     else:
         p = doc.add_paragraph()
         r = p.add_run("No hay empresas con suficientes obras comparables para armar el ranking.")
@@ -928,7 +931,7 @@ def construir(rows: list[dict], meta: dict, anio: str | None = None,
         [(k, v["adj"], PALETA[i % len(PALETA)], "$ " + mm(v["adj"]))
          for i, (k, v) in enumerate(por_monto)],
         ""), 17.0)
-    nota(doc, f"Figura 7. {m['n_contratistas']} contratistas identificados en el listado.")
+    nota(doc, f"Figura 6. {m['n_contratistas']} contratistas identificados en el listado.")
 
     filas = []
     for k, v in por_monto:
@@ -952,14 +955,51 @@ def construir(rows: list[dict], meta: dict, anio: str | None = None,
         y, mo = key.split("-")
         items.append((f"{MESES[int(mo) - 1]}{y[2:]}", m["por_mes"][key]["n"], "#0D6EFD"))
     imagen(doc, graf_barras_v(items), 17.0)
-    nota(doc, "Figura 8. Cantidad de sub-obras según la fecha de carga del expediente.")
+    nota(doc, "Figura 7. Cantidad de sub-obras según la fecha de carga del expediente.")
 
-    tipos = sorted(m["por_tipo"].items(), key=lambda kv: -kv[1]["n"])
+    # Categorías de obra: inversión (limpieza de traza, podas, mantenimiento),
+    # mandatorias y Secretaría de Energía.
+    cats = [(k, m["por_categoria"][k]) for k in CATEGORIAS if k in m["por_categoria"]]
+    subtitulo(doc, "Categoría de las obras")
+    p = doc.add_paragraph()
+    r = p.add_run(
+        "Las obras se clasifican según la columna «Solicitado por» y la descripción: "
+        "las pedidas por Distribución / ENERSA / Dist. son de inversión y dentro de "
+        "ellas se separan limpieza de traza, podas (sin otras tareas) y mantenimiento "
+        "(MMTO); las pedidas por un cliente son mandatorias y las de la Secretaría de "
+        "Energía se informan aparte.")
+    r.font.size = Pt(9.5)
+    r.font.name = FUENTE
     imagen(doc, graf_dona(
-        [(k, v["n"], COLOR_TIPO_DOCX.get(k, "#ADB5BD")) for k, v in tipos],
-        str(m["n_mmto"]), "mantenimiento", ancho=7.4), 11.5)
-    nota(doc, f"Figura 9. Obra mandatoria vs. mantenimiento (MMTO). "
-              f"Mantenimiento: {money(m['of_mmto'])} oficiales.")
+        [(k, v["n"], CATEGORIA_COLOR.get(k, "#ADB5BD")) for k, v in cats],
+        str(sum(v["n"] for k, v in cats if k in
+                ("Inversión", "Limpieza de traza", "Podas", "Mantenimiento"))),
+        "de inversión", ancho=7.4), 11.5)
+    nota(doc, "Figura 8. Composición de las obras por categoría.")
+
+    imagen(doc, graf_barras_h(
+        [(k, v["of"], "#6F42C1", money(v["of"])) for k, v in cats], "", 17.0), 17.0)
+    nota(doc, "Figura 8b. Monto oficial por categoría de obra.")
+
+    filas_cat = [[
+        k, str(v["n"]), pct(share(v["n"], m["n"])), money(v["of"]),
+        pct(share(v["of"], m["tot_of"])), money(v["adj"] or None),
+        pct(statistics.mean(v["ahorros"]) if v["ahorros"] else None),
+    ] for k, v in cats]
+    tabla_datos(doc, ["Categoría", "Obras", "% obras", "Monto oficial", "% monto",
+                      "Monto adjudicado", "Ahorro medio"], filas_cat,
+                anchos=[3.3, 1.4, 1.5, 2.9, 1.5, 3.5, 2.2],
+                alinear=("left", "right", "right", "right", "right", "right", "right"))
+
+    # Matriz categoría × distrito
+    from collections import Counter as _C
+    mat_cat = _C((G.categoria(r), r["distrito"]) for r in rows)
+    dists = [k for k, _ in sorted(m["por_distrito"].items(), key=lambda kv: -kv[1]["n"])]
+    filas_mat = [[k] + [str(mat_cat.get((k, d), 0) or "—") for d in dists]
+                 + [str(v["n"])] for k, v in cats]
+    tabla_datos(doc, ["Categoría"] + dists + ["Total"], filas_mat,
+                anchos=[4.6] + [2.6] * len(dists) + [1.8],
+                alinear=("left",) + ("right",) * (len(dists) + 1))
 
     if m["plazos"]:
         subtitulo(doc, "Plazos de ejecución")
@@ -975,7 +1015,7 @@ def construir(rows: list[dict], meta: dict, anio: str | None = None,
                   ("91-180 d", sum(1 for d in m["plazos"] if 90 < d <= 180), "#6F42C1"),
                   ("> 180 d", sum(1 for d in m["plazos"] if d > 180), "#DC3545")]
         imagen(doc, graf_barras_v(tramos), 16.0)
-        nota(doc, "Figura 10. Cantidad de obras por rango de duración (días corridos).")
+        nota(doc, "Figura 9. Cantidad de obras por rango de duración (días corridos).")
 
     # ------------------------------------------------------------------
     # 7 · Obras más relevantes

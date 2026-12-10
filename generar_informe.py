@@ -31,7 +31,9 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import statistics
+import unicodedata
 from collections import Counter, defaultdict
 from datetime import datetime
 from typing import Any, Iterable
@@ -53,6 +55,79 @@ COLOR_ESTADO = {
     "SIN ADJUDICAR": "#dc3545",
     "ADJUDICADA": "#6f42c1",
 }
+
+# --- Categorías de obra ------------------------------------------------------
+# Se deducen de «Solicitado por» y «Descripción» (ver `categoria()`).
+CATEGORIAS = ["Inversión", "Limpieza de traza", "Podas", "Mantenimiento",
+              "Obra mandatoria", "Secretaría de Energía"]
+
+CATEGORIA_COLOR = {
+    "Inversión": "#0d6efd",
+    "Limpieza de traza": "#0f766e",
+    "Podas": "#20c997",
+    "Mantenimiento": "#65a30d",
+    "Obra mandatoria": "#6f42c1",
+    "Secretaría de Energía": "#fd7e14",
+}
+
+CATEGORIA_DETALLE = {
+    "Inversión": "Obras de distribución pedidas por Energía (Distribución / ENERSA / Dist.)",
+    "Limpieza de traza": "Inversión: limpieza bajo la traza de líneas",
+    "Podas": "Inversión: poda de árboles, sin obras anexas",
+    "Mantenimiento": "Inversión: mantenimiento de redes (MMTO)",
+    "Obra mandatoria": "Pedidas por un cliente y pagadas por el cliente",
+    "Secretaría de Energía": "Pedidas por la Secretaría de Energía",
+}
+
+# Palabras que indican otros trabajos además de poda/limpieza: en ese caso la
+# obra NO es una poda pura (no se mezclan las podas con obras anexas).
+OTRAS_TAREAS = re.compile(
+    r"montaje|construccion|instalacion|columna|poste|reemplazo|remodelacion|"
+    r"normalizacion|setd|setr|acometida|reconect|extension|refuerzo|cambio|l\.?a\.?p")
+
+
+def norm(s: str | None) -> str:
+    """Minúsculas y sin acentos, para comparar textos del listado."""
+    t = unicodedata.normalize("NFD", str(s or ""))
+    return "".join(c for c in t if unicodedata.category(c) != "Mn").lower()
+
+
+def categoria(r: dict) -> str:
+    """Categoría de la obra según «Solicitado por» y «Descripción».
+
+    · Secretaría de Energía: «Solicitado por» contiene Secretaría, Sec. de
+      Energía o empieza con «SE-».
+    · Inversión: «Solicitado por» contiene Distribución, ENERSA o Dist.
+      Dentro de inversión se separan Limpieza de traza, Podas y Mantenimiento.
+    · Obra mandatoria: el resto (nombres propios de clientes).
+    """
+    sp = norm(r.get("solicitado_por"))
+    de = norm(r.get("descripcion"))
+    if re.search(r"secretaria|sec\.?\s*de\s*energia|^se[-\s–]", sp):
+        return "Secretaría de Energía"
+    inversion = bool(re.search(r"distribucion|enersa|\bdist\.", sp))
+    if not inversion:
+        return "Obra mandatoria"
+    if "limpieza" in de and not OTRAS_TAREAS.search(de):
+        return "Limpieza de traza"
+    if re.search(r"\bpoda", de) and not OTRAS_TAREAS.search(de):
+        return "Podas"
+    if r.get("codigo") == "MMTO" or r.get("tipo") == "Mantenimiento":
+        return "Mantenimiento"
+    return "Inversión"
+
+
+def motivo_corto(obs: str | None) -> str:
+    """Motivo de devolución / cierre en forma breve («Ofertas elevadas»)."""
+    t = str(obs or "").strip()
+    if not t:
+        return ""
+    if re.search(r"ofertas?\s+elevad", t, re.I):
+        return "Ofertas elevadas"
+    if re.search(r"excepci", t, re.I):
+        return "Se adjudica por excepción"
+    return t[:1].upper() + t[1:].lower()
+
 
 ETIQUETA_ESTADO = {
     "FINALIZADA": "Finalizada",
@@ -219,6 +294,21 @@ def metrics(rows: list[dict]) -> dict[str, Any]:
         por_mes[m]["of"] += r.get("monto_oficial") or 0
         por_mes[m]["adj"] += r.get("monto_adjudicado") or 0
 
+    # --- categoría de obra (inversión / podas / limpieza / mantenimiento /
+    #     mandatorias / Secretaría de Energía) ---
+    por_categoria: dict[str, dict] = defaultdict(
+        lambda: {"n": 0, "of": 0.0, "adj": 0.0, "n_adj": 0, "ahorros": []})
+    for r in rows:
+        c = por_categoria[categoria(r)]
+        c["n"] += 1
+        c["of"] += r.get("monto_oficial") or 0
+        if r.get("monto_adjudicado") is not None:
+            c["adj"] += r["monto_adjudicado"]
+            c["n_adj"] += 1
+            if r.get("monto_oficial"):
+                c["ahorros"].append(
+                    (r["monto_oficial"] - r["monto_adjudicado"]) / r["monto_oficial"] * 100)
+
     # --- tipo ---
     por_tipo: dict[str, dict] = defaultdict(lambda: {"n": 0, "of": 0.0, "adj": 0.0})
     for r in rows:
@@ -252,6 +342,7 @@ def metrics(rows: list[dict]) -> dict[str, Any]:
         "por_contratista": por_contr,
         "por_mes": por_mes,
         "por_tipo": por_tipo,
+        "por_categoria": por_categoria,
         "plazos": plazos,
         "plazo_medio": statistics.mean(plazos) if plazos else None,
         "plazo_mediano": statistics.median(plazos) if plazos else None,
@@ -270,14 +361,21 @@ def metrics(rows: list[dict]) -> dict[str, Any]:
 # Gráficos SVG
 # ---------------------------------------------------------------------------
 def svg_donut(items: list[tuple[str, float, str]], size: int = 260,
-              inner: float = 0.58, centro: str = "", sub: str = "") -> str:
-    """items = [(etiqueta, valor, color)]"""
+              inner: float = 0.58, centro: str = "", sub: str = "",
+              barras: bool = False) -> str:
+    """items = [(etiqueta, valor, color)]
+
+    Con `barras=True` (categorías, donde hay porciones chicas) el valor y el
+    porcentaje se escriben al costado, en una lista de referencias, para que no
+    se encimen sobre la dona.
+    """
     tot = sum(v for _, v, _ in items) or 1
     r = size / 2 - 6
     cx = cy = size / 2
     ri = r * inner
     ang = -90.0
     parts = []
+    partes_barra = []
     for lab, val, color in items:
         if val <= 0:
             continue
@@ -297,7 +395,9 @@ def svg_donut(items: list[tuple[str, float, str]], size: int = 260,
         sh = share(val, tot)
         am = (a0 + a1) / 2
         rm = (r + ri) / 2
-        if sh >= 0.09:
+        if barras:
+            partes_barra.append((lab, val, sh, am, color))
+        elif sh >= 0.09:
             parts.append(
                 f'<text x="{cx + rm * _cos(am):.1f}" y="{cy + rm * _sin(am) - 4:.1f}" '
                 f'text-anchor="middle" style="font:700 13px system-ui;fill:#fff">{pct(sh, 0 if sh >= 0.1 else 1)}</text>'
@@ -315,6 +415,19 @@ def svg_donut(items: list[tuple[str, float, str]], size: int = 260,
         f'<text x="{cx}" y="{cy + 16}" text-anchor="middle" '
         f'style="font:500 11px system-ui;fill:#6b7280">{esc(sub)}</text>'
     )
+    if barras:
+        orden = sorted(partes_barra, key=lambda x: x[3] % 360)
+        alto_txt = 22
+        y0 = cy - alto_txt * len(orden) / 2 + alto_txt / 2
+        lbl = []
+        for i, (lab, val, sh, am, color) in enumerate(orden):
+            yy = y0 + i * alto_txt
+            lbl.append(
+                f'<rect x="{size + 2}" y="{yy - 5:.1f}" width="8" height="8" rx="2" fill="{color}"/>'
+                f'<text x="{size + 15}" y="{yy + 3:.1f}" style="font:600 11px system-ui;fill:#334155">'
+                f'{esc(lab if len(lab) <= 24 else lab[:23] + "…")} · {pct(sh, 1)}</text>')
+        return (f'<svg viewBox="0 0 {size + 200} {size}" class="chart" role="img">'
+                f'{"".join(parts)}{centro_html}{"".join(lbl)}</svg>')
     return (f'<svg viewBox="0 0 {size} {size}" class="chart" role="img">'
             f'{"".join(parts)}{centro_html}</svg>')
 
@@ -660,12 +773,36 @@ def build_html(rows: list[dict], meta: dict, titulo: str) -> str:
         items_mes.append((f"{MESES[int(mo) - 1]}{y[2:]}", m["por_mes"][key]["n"], "#0d6efd"))
     barras_mes = svg_barras_verticales(items_mes, ancho=660, alto=230, sufijo=" obras")
 
-    # ---------------- 6. Tipo ----------------
-    tipos = sorted(m["por_tipo"].items(), key=lambda kv: -kv[1]["n"])
-    items_tipo = [(k, v["n"], COLOR_TIPO.get(k, "#adb5bd")) for k, v in tipos]
-    donut_tipo = svg_donut(items_tipo, centro=str(m["n_mmto"]), sub="mantenimiento")
-    ley_tipo = leyenda([(c, f"{k}", f"{v['n']} obras · $ {mm(v['of'])}")
-                        for (k, v), (_, _, c) in zip(tipos, items_tipo)])
+    # ---------------- 6. Categoría de obra ----------------
+    cats = [(k, m["por_categoria"][k]) for k in CATEGORIAS if k in m["por_categoria"]]
+    items_cat = [(k, v["n"], CATEGORIA_COLOR.get(k, "#adb5bd")) for k, v in cats]
+    n_inv = sum(v["n"] for k, v in cats if k in
+                ("Inversión", "Limpieza de traza", "Podas", "Mantenimiento"))
+    donut_cat = svg_donut(items_cat, centro=str(n_inv), sub="de inversión", barras=True)
+    ley_cat = leyenda([(c, f"{k}", f"{v['n']} obras · $ {mm(v['of'])}")
+                       for (k, v), (_, _, c) in zip(cats, items_cat)])
+    filas_cat = [[
+        f'<span class="chip" style="background:{CATEGORIA_COLOR.get(k, "#adb5bd")}">{esc(k)}</span>',
+        str(v["n"]), pct(share(v["n"], m["n"])), money(v["of"]),
+        pct(share(v["of"], m["tot_of"])),
+        money(v["adj"] or None),
+        pct(statistics.mean(v["ahorros"]) if v["ahorros"] else None),
+    ] for k, v in cats]
+    tabla_cat = tabla(["Categoría", "Obras", "% obras", "Monto oficial", "% monto",
+                       "Monto adjudicado", "Ahorro medio"], filas_cat, "t-datos",
+                      {1: "num", 2: "num", 3: "num", 4: "num", 5: "num", 6: "num"})
+    barras_cat = svg_barras(
+        [(k, v["of"], "#6f42c1", money(v["of"])) for k, v in cats], ancho=620)
+
+    # matriz categoría × distrito
+    mat_cat = Counter((categoria(r), r["distrito"]) for r in rows)
+    filas_cat_dist = [[f"<strong>{esc(k)}</strong>"]
+                      + [str(mat_cat.get((k, d), 0) or "—") for d, _ in dist]
+                      + [f"<strong>{v['n']}</strong>"]
+                      for k, v in cats]
+    tabla_cat_dist = tabla(["Categoría"] + [d for d, _ in dist] + ["Total"],
+                           filas_cat_dist, "t-datos",
+                           {i: "num" for i in range(1, len(dist) + 1)})
 
     # ---------------- 7. Heatmap ----------------
     estados_cols = [ETIQUETA_ESTADO.get(k, k) for k, _ in est]
@@ -679,16 +816,16 @@ def build_html(rows: list[dict], meta: dict, titulo: str) -> str:
     top = sorted([r for r in rows if r.get("monto_oficial")],
                  key=lambda r: -r["monto_oficial"])[:12]
     filas_top = [[
-        esc(r["expte"]), esc(r["distrito"]),
+        esc(r["expte"]), esc(r["distrito"]), esc(categoria(r)),
         esc(corta(r["descripcion"] or r["direccion"] or "", 78)),
         money(r["monto_oficial"]),
         money(r["monto_adjudicado"]),
         pct(r["ahorro_pct"]),
         esc(ETIQUETA_ESTADO.get(r["estado"], r["estado"])),
     ] for r in top]
-    tabla_top = tabla(["Expte", "Distrito", "Obra", "Oficial", "Adjudicado",
+    tabla_top = tabla(["Expte", "Distrito", "Categoría", "Obra", "Oficial", "Adjudicado",
                        "Ahorro", "Estado"], filas_top, "t-datos comp",
-                      {3: "num", 4: "num", 5: "num"})
+                      {4: "num", 5: "num", 6: "num"})
 
     # ---------------- Tabla completa ----------------
     filas_all = []
@@ -696,7 +833,7 @@ def build_html(rows: list[dict], meta: dict, titulo: str) -> str:
         filas_all.append([
             esc(r["expte"]), esc(r.get("concurso_compras") or "—"),
             fecha_ar(r.get("fecha_carga")), esc(r["distrito"]),
-            esc(r.get("tipo", "")),
+            esc(categoria(r)),
             esc(ETIQUETA_ESTADO.get(r["estado"], r["estado"])),
             esc(corta(r.get("descripcion") or "", 115)),
             money(r.get("monto_oficial")), money(r.get("monto_adjudicado")),
@@ -705,13 +842,14 @@ def build_html(rows: list[dict], meta: dict, titulo: str) -> str:
             esc(r.get("estado")),
         ])
     tabla_all = tabla(
-        ["Expte", "Concurso", "Carga", "Distrito", "Tipo", "Estado", "Descripción",
+        ["Expte", "Concurso", "Carga", "Distrito", "Categoría", "Estado", "Descripción",
          "Monto oficial", "Monto adjudicado", "Ahorro", "Contratista", "_estado"],
         filas_all, "t-datos t-all comp",
         {7: "num", 8: "num", 9: "num"})
 
     # ---------------- Observaciones de devolución ----------------
-    obs = Counter(r["observacion"] for r in rows if r.get("observacion"))
+    obs = Counter(motivo_corto(r["observacion"]) for r in rows if r.get("observacion"))
+    obs.pop("", None)
     if obs:
         li = "".join(f"<li>{esc(k)} — <strong>{v}</strong> {'obra' if v == 1 else 'obras'}</li>"
                      for k, v in obs.most_common())
@@ -933,13 +1071,10 @@ def build_html(rows: list[dict], meta: dict, titulo: str) -> str:
         "Cantidad de sub-obras en cada combinación. El color indica concentración.")}
 
   <h2 class="sec">3 · Monto oficial vs. monto adjudicado</h2>
-  <div class="grid g2">
-    {card("Comparación de montos totales", barras_comp,
-          f"Diferencia global: {money(m['dif_total'])} ({pct(m['dif_pct'])} del oficial).")}
-    {card("Ahorro medio por distrito",
-          barras_dist_ahorro,
-          "Promedio de (oficial − adjudicado) / oficial, sólo obras con adjudicación.")}
-  </div>
+  {card("Ahorro medio por distrito",
+        barras_dist_ahorro,
+        f"Promedio de (oficial − adjudicado) / oficial, sólo obras con adjudicación. "
+        f"Diferencia global: {money(m['dif_total'])} ({pct(m['dif_pct'])} del oficial).")}
   {card("Cómo se reparte el ahorro entre las obras",
         f'<div class="grid g3" style="gap:10px">'
         f'{kpi("Adjudicadas por debajo", str(m["n_bajo"]), "ahorro positivo", "#059669")}'
@@ -970,9 +1105,11 @@ def build_html(rows: list[dict], meta: dict, titulo: str) -> str:
         f"Según la fecha de carga del expediente. Pico: {max(items_mes, key=lambda x: x[1])[0]} con "
         f"{max(items_mes, key=lambda x: x[1])[1]} obras." if items_mes else "")}
   <div class="grid g2">
-    {card("Tipo de intervención",
-          f'<div class="grid g-donut">{donut_tipo}{ley_tipo}</div>',
-          f"Obra mandatoria vs. mantenimiento (MMTO). Mantenimiento: {money(m['of_mmto'])} oficiales.")}
+    {card("Categoría de las obras",
+          f'<div class="grid g-donut">{donut_cat}{ley_cat}</div>',
+          "Inversión (pedidas por Distribución / ENERSA / Dist.), separada en limpieza de "
+          "traza, podas y mantenimiento, más las mandatorias (clientes) y las de la "
+          "Secretaría de Energía.")}
     {card("Plazos de ejecución",
           f'<div class="grid g3" style="gap:10px">'
           f'{kpi("Plazo medio", f"{m['plazo_medio']:.0f} d" if m["plazo_medio"] else "—", "inicio → fin", "#17a2b8")}'
@@ -984,6 +1121,15 @@ def build_html(rows: list[dict], meta: dict, titulo: str) -> str:
           if m["plazos"] else "",
           "Días corridos entre Fecha Inicio y Fecha Fin declaradas.")}
   </div>
+
+  <div class="grid g2">
+    {card("Monto oficial por categoría", barras_cat,
+          "Importe licitado acumulado en cada categoría de obra.")}
+    {card("Detalle por categoría", tabla_cat,
+          "Cantidad, participación, montos y ahorro medio de cada categoría.")}
+  </div>
+  {card("Categoría por distrito", tabla_cat_dist,
+        "Cantidad de sub-obras de cada categoría en cada distrito.")}
 
   <h2 class="sec">6 · Obras más relevantes por monto</h2>
   {card("Top 12 obras por monto oficial", tabla_top, "Ordenadas por importe oficial.")}

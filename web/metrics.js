@@ -18,6 +18,70 @@ export const COLOR_ESTADO = {
   "ADJUDICADA": "#6d28d9",
 };
 
+/* Categorías de obra (se calculan a partir de «Solicitado por» y «Descripción») */
+export const CATEGORIAS = [
+  "Inversión", "Limpieza de traza", "Podas", "Mantenimiento",
+  "Obra mandatoria", "Secretaría de Energía",
+];
+
+/** Sub-categorías de la inversión (para los gráficos por distrito). */
+export const CATEGORIAS_INVERSION = ["Inversión", "Limpieza de traza", "Podas", "Mantenimiento"];
+
+export const CATEGORIA_COLOR = {
+  "Inversión": "#1d4ed8",
+  "Limpieza de traza": "#0f766e",
+  "Podas": "#059669",
+  "Mantenimiento": "#65a30d",
+  "Obra mandatoria": "#6d28d9",
+  "Secretaría de Energía": "#c2410c",
+};
+
+export const CATEGORIA_DETALLE = {
+  "Inversión": "Obras de distribución pedidas por Energía (Distribución / ENERSA / Dist.)",
+  "Limpieza de traza": "Inversión: limpieza bajo la traza de líneas",
+  "Podas": "Inversión: poda de árboles sin obras anexas",
+  "Mantenimiento": "Inversión: mantenimiento de redes (MMTO)",
+  "Obra mandatoria": "Pedidas por un cliente y pagadas por el cliente",
+  "Secretaría de Energía": "Pedidas por la Secretaría de Energía",
+};
+
+/* Palabras que indican que la obra tiene otros trabajos además de poda/limpieza
+   (así no se mezclan las podas con obras anexas). */
+const OTRAS_TAREAS = /montaje|construccion|instalacion|columna|poste|reemplazo|remodelacion|normalizacion|setd|setr|acometida|reconect|extension|refuerzo|cambio|l\.?a\.?p/;
+
+/** Normaliza para comparar: minúsculas y sin acentos. */
+export const norm = (s) => String(s || "")
+  .normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+
+/**
+ * Categoría de una obra según «Solicitado por» y «Descripción»:
+ *  · Secretaría de Energía → pide la Secretaría (Sec. de Energía / SE-…)
+ *  · Mandatoria            → nombre propio (cliente), no la Distribución
+ *  · Inversión             → Solicitado por contiene Distribución, ENERSA o Dist.
+ *    dentro de la inversión: Limpieza de traza (Descripción con «limpieza» y
+ *    nada más), Podas (poda/podas sin obras anexas) y Mantenimiento (MMTO).
+ */
+export function categoria(r) {
+  const sp = norm(r.solicitado_por);
+  const de = norm(r.descripcion);
+  if (/secretaria|sec\.?\s*de\s*energia|^se[-\s–]/.test(sp)) return "Secretaría de Energía";
+  const inversion = /distribucion|enersa|\bdist\./.test(sp);
+  if (!inversion) return "Obra mandatoria";
+  if (/limpieza/.test(de) && !OTRAS_TAREAS.test(de)) return "Limpieza de traza";
+  if (/\bpoda/.test(de) && !OTRAS_TAREAS.test(de)) return "Podas";
+  if (r.codigo === "MMTO" || r.tipo === "Mantenimiento") return "Mantenimiento";
+  return "Inversión";
+}
+
+/** Motivo de devolución / cierre en forma breve («Ofertas elevadas»). */
+export function motivoCorto(obs) {
+  const t = String(obs || "").trim();
+  if (!t) return "";
+  if (/ofertas?\s+elevad/i.test(t)) return "Ofertas elevadas";
+  if (/excepci/i.test(t)) return "Se adjudica por excepción";
+  return t.charAt(0).toUpperCase() + t.slice(1).toLowerCase();
+}
+
 export const COLOR_TIPO = { "Obra mandatoria": "#1d4ed8", "Mantenimiento": "#059669" };
 
 export const PALETA = ["#1d4ed8", "#059669", "#c2410c", "#6d28d9", "#b91c1c",
@@ -128,6 +192,21 @@ export function metrics(rows) {
     m.adj += r.monto_adjudicado || 0;
   }
 
+  // Categorías de obra (inversión / podas / limpieza / mantenimiento /
+  // mandatorias / Secretaría de Energía), siempre en el orden de CATEGORIAS.
+  const porCategoria = {};
+  for (const r of rows) {
+    const k = categoria(r);
+    const c = porCategoria[k] || (porCategoria[k] = { n: 0, of: 0, adj: 0, nAdj: 0, ahorros: [] });
+    c.n++;
+    c.of += r.monto_oficial || 0;
+    if (r.monto_adjudicado !== null && r.monto_adjudicado !== undefined) {
+      c.adj += r.monto_adjudicado;
+      c.nAdj++;
+      if (r.monto_oficial) c.ahorros.push((r.monto_oficial - r.monto_adjudicado) / r.monto_oficial * 100);
+    }
+  }
+
   const porTipo = {};
   for (const r of rows) {
     const t = porTipo[r.tipo || "Sin clasificar"] || (porTipo[r.tipo || "Sin clasificar"] = { n: 0, of: 0, adj: 0 });
@@ -186,7 +265,7 @@ export function metrics(rows) {
     nBajo: ahorros.filter((a) => a > 0).length,
     nSobre: ahorros.filter((a) => a < 0).length,
     nIgual: ahorros.filter((a) => a === 0).length,
-    porDistrito, porEstado, porContratista, porMes, porTipo,
+    porDistrito, porEstado, porContratista, porMes, porTipo, porCategoria,
     rankingAhorro, tramosAhorro, minObrasRanking: MIN_OBRAS_RANKING,
     plazos,
     plazoMedio: mean(plazos),

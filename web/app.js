@@ -15,7 +15,7 @@ const CHART_SRC = new URL("./vendor/chart.umd.js", import.meta.url).href;
 
 /* --------------------------------------------------------------- estado */
 let PDFJS = null;
-let estado = { obras: null, meta: null, nombre: "" };
+let estado = { obras: null, meta: null, nombre: "", distritos: [] };
 const $ = (id) => document.getElementById(id);
 
 const pasos = [
@@ -73,7 +73,7 @@ async function procesarArchivo(file) {
 
     if (!obras.length) throw new Error("No se encontraron obras en el PDF. Verificá que sea el listado de la Gerencia Zona Oeste.");
 
-    estado = { obras, meta, nombre: file.name };
+    estado = { obras, meta, nombre: file.name, distritos: distritosElegidos() };
     progreso(4, 92);
     pintarResumen(obras, meta, file.name);
     progreso(4, 100);
@@ -87,8 +87,61 @@ async function procesarArchivo(file) {
   }
 }
 
+/* ------------------------------------------------------------- distritos */
+// Distritos del listado y el id de su checkbox en la página.
+const DISTRITOS = [
+  { nombre: "Paraná", id: "dist-parana" },
+  { nombre: "Nogoyá", id: "dist-nogoya" },
+  { nombre: "María Grande", id: "dist-mgrande" },
+];
+
+/** Distritos tildados en la página (los tres por defecto). */
+function distritosElegidos() {
+  const marcados = DISTRITOS.filter((d) => {
+    const el = document.getElementById(d.id);
+    return el ? el.checked : true;
+  }).map((d) => d.nombre);
+  // Si no queda ninguno tildado, se informa todo (no se rompe el informe).
+  return marcados.length ? marcados : DISTRITOS.map((d) => d.nombre);
+}
+
+function slug(d) {
+  return d.normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase().replace(/[^a-z]/g, "");
+}
+
+/** Filas y meta acotadas a los distritos elegidos. */
+function datosElegidos() {
+  const elegidos = estado.distritos && estado.distritos.length ? estado.distritos : DISTRITOS.map((d) => d.nombre);
+  const todos = elegidos.length === DISTRITOS.length;
+  const obras = todos ? estado.obras : estado.obras.filter((o) => elegidos.includes(o.distrito));
+  const meta = { ...estado.meta };
+  if (!todos) {
+    meta.distritos = elegidos;
+    meta.cantidad_expedientes = new Set(obras.map((o) => o.expte).filter(Boolean)).size;
+  } else {
+    delete meta.distritos;
+    meta.cantidad_expedientes = new Set(obras.map((o) => o.expte).filter(Boolean)).size;
+  }
+  return { obras, meta, elegidos };
+}
+
+/** Sincroniza el checkbox «Los tres juntos» con los tres distritos. */
+function sincronizarDistritos() {
+  const cajas = DISTRITOS.map((d) => document.getElementById(d.id));
+  const todos = document.getElementById("dist-todos");
+  const alguno = cajas.some((c) => c && c.checked);
+  if (!alguno) cajas.forEach((c) => { if (c) c.checked = true; });
+  if (todos) todos.checked = cajas.every((c) => c && c.checked);
+  estado.distritos = distritosElegidos();
+  if (estado.obras) pintarResumen(estado.obras, estado.meta, estado.nombre);
+}
+
 /* -------------------------------------------------------------- resumen */
 function pintarResumen(obras, meta, nombre) {
+  const sel = datosElegidos();
+  obras = sel.obras;
+  meta = sel.meta;
   const totOf = obras.reduce((a, o) => a + (o.monto_oficial || 0), 0);
   const totAdj = obras.reduce((a, o) => a + (o.monto_adjudicado || 0), 0);
   const conAdj = obras.filter((o) => o.monto_oficial && o.monto_adjudicado !== null).length;
@@ -106,7 +159,9 @@ function pintarResumen(obras, meta, nombre) {
     </div>
     <p class="dist-linea">${Object.entries(dist).sort((a, b) => b[1] - a[1])
       .map(([k, v]) => `<span class="pill">${k}: <strong>${v}</strong> (${pct(v / obras.length * 100)})</span>`).join(" ")}</p>
-    <p class="archivo">Archivo procesado: <strong>${nombre}</strong> · lectura local, sin subir datos.</p>`;
+    <p class="archivo">Archivo procesado: <strong>${nombre}</strong> · lectura local, sin subir datos.
+      ${sel.elegidos.length < DISTRITOS.length
+        ? `· Incluye: <strong>${sel.elegidos.join(", ")}</strong>` : ""}</p>`;
   $("resultado").hidden = false;
   $("resultado").scrollIntoView({ behavior: "smooth", block: "start" });
 }
@@ -115,7 +170,8 @@ function pintarResumen(obras, meta, nombre) {
 let informeListo = null;
 function abrirInformeHTML() {
   if (!estado.obras) return;
-  const { html } = buildInforme(estado.obras, estado.meta, "Informe de obras · Gerencia Zona Oeste", { chartSrc: CHART_SRC });
+  const { obras, meta, elegidos } = datosElegidos();
+  const { html } = buildInforme(obras, meta, "Informe de obras · Gerencia Zona Oeste", { chartSrc: CHART_SRC, distritos: elegidos });
   const win = window.open("", "_blank");
   if (win) {
     win.document.open();
@@ -128,9 +184,10 @@ function abrirInformeHTML() {
 
 function descargarHTML() {
   if (!estado.obras) return;
-  const { html } = buildInforme(estado.obras, estado.meta, "Informe de obras · Gerencia Zona Oeste", { chartSrc: CHART_SRC });
+  const { obras, meta, elegidos } = datosElegidos();
+  const { html } = buildInforme(obras, meta, "Informe de obras · Gerencia Zona Oeste", { chartSrc: CHART_SRC, distritos: elegidos });
   const blob = new Blob([html], { type: "text/html;charset=utf-8" });
-  bajar(blob, "informe_zona_oeste.html");
+  bajar(blob, nombreArchivo("informe_zona_oeste", elegidos, "html"));
 }
 
 /* --------------------------------------------------------- Word (.docx) */
@@ -142,11 +199,13 @@ async function descargarDocx() {
   btn.innerHTML = `<span class="spin"></span> Generando Word…`;
   try {
     const conAnexo = $("con-anexo") ? $("con-anexo").checked : true;
-    const { blob, anio } = await buildDocx(estado.obras, estado.meta, {
+    const { obras, meta, elegidos } = datosElegidos();
+    const { blob, anio } = await buildDocx(obras, meta, {
       anexo: conAnexo,
       titulo: "Informe de obras",
+      distritos: elegidos,
     });
-    bajar(blob, `informe_zona_oeste_${anio}${conAnexo ? "" : "_sin_anexo"}.docx`);
+    bajar(blob, nombreArchivo(`informe_zona_oeste_${anio}${conAnexo ? "" : "_sin_anexo"}`, elegidos, "docx"));
     avisar("ok", `<strong>Informe Word generado.</strong> Revisá la carpeta de descargas del navegador.` +
       (conAnexo ? "" : " En esta versión no se incluyó el anexo."));
   } catch (err) {
@@ -156,6 +215,15 @@ async function descargarDocx() {
     btn.disabled = false;
     btn.innerHTML = textoOriginal;
   }
+}
+
+/** Sufijo del archivo cuando el informe es de un solo distrito. */
+function nombreArchivo(base, elegidos, ext) {
+  if (elegidos.length === 1) {
+    const d = slug(elegidos[0]);
+    return `${base}_${d}.${ext}`;
+  }
+  return `${base}.${ext}`;
 }
 
 function bajar(blob, nombre) {
@@ -197,6 +265,17 @@ function init() {
       .then((b) => procesarArchivo(new File([b], "Obras Gerencia Zona Oeste 2026.pdf", { type: "application/pdf" })))
       .catch(() => avisar("error", "No se pudo cargar el listado de ejemplo."));
   });
+
+  DISTRITOS.forEach((d) => {
+    const el = $(d.id);
+    if (el) el.addEventListener("change", sincronizarDistritos);
+  });
+  const todosChk = $("dist-todos");
+  if (todosChk) todosChk.addEventListener("change", () => {
+    DISTRITOS.forEach((d) => { const el = $(d.id); if (el) el.checked = todosChk.checked; });
+    sincronizarDistritos();
+  });
+  estado.distritos = distritosElegidos();
 
   $("btn-html").addEventListener("click", abrirInformeHTML);
   $("btn-bajar-html").addEventListener("click", descargarHTML);

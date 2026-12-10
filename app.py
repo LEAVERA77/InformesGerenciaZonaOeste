@@ -67,7 +67,19 @@ def slug(s: str) -> str:
     return s or "listado"
 
 
-def procesar(pdf_path: Path, titulo: str | None = None, anexo: bool = True) -> dict:
+DISTRITOS = ["Paraná", "Nogoyá", "María Grande"]
+
+
+def filtrar_distritos(records: list[dict], distritos: list[str] | None) -> tuple[list[dict], list[str]]:
+    """Acota las obras a los distritos elegidos (si no se elige ninguno, van todos)."""
+    elegidos = [d for d in DISTRITOS if distritos and d in distritos]
+    if not elegidos or len(elegidos) == len(DISTRITOS):
+        return records, []
+    return [r for r in records if r.get("distrito") in elegidos], elegidos
+
+
+def procesar(pdf_path: Path, titulo: str | None = None, anexo: bool = True,
+             distritos: list[str] | None = None) -> dict:
     """Extrae el PDF y genera el informe. Devuelve un resumen para la UI."""
     try:
         records, meta = parse_pdf.parse(str(pdf_path))
@@ -86,6 +98,13 @@ def procesar(pdf_path: Path, titulo: str | None = None, anexo: bool = True) -> d
     # Guardamos los datos extraídos junto al resto (csv + json)
     parse_pdf.write_csv(records, str(DATA_DIR / "obras.csv"))
     parse_pdf.write_json(records, str(DATA_DIR / "obras.json"), meta)
+
+    # Si se eligieron distritos sueltos, el informe y el Word se acotan a ellos.
+    records, elegidos = filtrar_distritos(records, distritos)
+    if not records:
+        raise ValueError("No hay obras en los distritos seleccionados.")
+    if len(elegidos) == 1:
+        titulo = titulo or f"Informe de obras · Distrito {elegidos[0]}"
 
     # El informe siempre se escribe en el mismo archivo (el "último informe")
     html = generar_informe.build_html(
@@ -107,6 +126,7 @@ def procesar(pdf_path: Path, titulo: str | None = None, anexo: bool = True) -> d
     resumen = {
         "archivo": pdf_path.name,
         "anexo": anexo,
+        "distritos": elegidos or DISTRITOS,
         "informe": nombre,
         "docx": LAST_DOCX.name if docx_ok else None,
         "anio": exportar_docx.detectar_anio(records, meta),
@@ -162,7 +182,9 @@ def generar():
     f.save(tmp)
     try:
         anexo = (request.form.get("anexo") or "1") not in ("0", "false", "no", "")
-        resumen = procesar(tmp, titulo=request.form.get("titulo") or None, anexo=anexo)
+        distritos = request.form.getlist("distrito") or None
+        resumen = procesar(tmp, titulo=request.form.get("titulo") or None, anexo=anexo,
+                           distritos=distritos)
     except Exception as exc:  # noqa: BLE001
         app.logger.error("Error procesando %s\n%s", f.filename, traceback.format_exc())
         return jsonify(error=str(exc) or "Error inesperado al procesar el PDF."), 500

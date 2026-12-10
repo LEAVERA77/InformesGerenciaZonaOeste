@@ -129,7 +129,7 @@ servidor.
 | KPIs | obras, monto oficial, monto adjudicado, ahorro total y medio, plazo medio |
 | 1 · Distritos | **% de obras por distrito** (dona con valor y porcentaje en cada porción), monto oficial por distrito, tabla detallada |
 | 2 · Estados | **% de obras por estado** (con valor y porcentaje en cada porción), avance de gestión, motivos de devolución, matriz distrito × estado |
-| 3 · Oficial vs. Adjudicado | comparación de montos, **ahorro medio por distrito**, **cómo se reparte el ahorro por tramos**, **ranking de empresas con mejor ahorro**, mayores desvíos |
+| 3 · Oficial vs. Adjudicado | **ahorro medio por distrito**, **cómo se reparte el ahorro por tramos**, **ranking de empresas con mejor ahorro**, mayores desvíos |
 | 4 · Contratistas | top 10 por monto adjudicado, ranking con participación y ahorro medio |
 | 5 · Evolución | obras cargadas por mes, tipo de intervención (**obras mandatorias** / mantenimiento MMTO), plazos de ejecución |
 | 6 · Obras relevantes | top 12 por monto oficial con su ahorro y estado |
@@ -144,6 +144,11 @@ servidor.
 - Hoja **A4** con márgenes de 2 cm; el anexo final va en **A4 horizontal**.
 - **Anexo opcional**: en la página se destilda «Incluir el anexo…»; por consola
   se usa `--sin-anexo`; en la API, `POST /generar` con `anexo=0`.
+- **Distritos**: tres casillas (Paraná, Nogoyá, María Grande) y «Los tres
+  juntos». Destildando dos, el informe (HTML y Word) sale sólo con el distrito
+  que queda; en la API se manda `distrito` repetido (`distrito=Paraná`).
+- **Categorías de obra**: se deducen de «Solicitado por» y «Descripción»
+  (ver *Clasificación de obras*).
 - **Encabezado**: «ENERSA - Gerencia Zona Oeste (año)». El año se toma de la
   fecha de carga de las obras; se puede forzar con `--anio 2027`.
 - **Pie de página**: identificación del informe a la izquierda y
@@ -151,6 +156,22 @@ servidor.
 - Portada con las fichas de indicadores y el gráfico de distritos, y luego las
   mismas secciones del informe web con gráficos y tablas nativas de Word
   (encabezados repetidos y filas que no se cortan entre páginas).
+
+## Clasificación de obras
+
+Cada sub-obra entra en una sola categoría, en este orden:
+
+| Categoría | Regla |
+|---|---|
+| **Secretaría de Energía** | «Solicitado por» contiene *Secretaría*, *Sec. de Energía* o empieza con *SE-* |
+| **Obra mandatoria** | «Solicitado por» es un nombre propio: la paga el cliente |
+| **Limpieza de traza** | Es de *inversión* y la descripción nombra *limpieza* sin otras tareas |
+| **Podas** | Es de *inversión* y la descripción nombra *poda/podas* sin otras tareas (así no se mezclan las podas con obras anexas) |
+| **Mantenimiento** | Es de *inversión* y el código es `MMTO` |
+| **Inversión (otras)** | Es de *inversión* (Solicitado por: Distribución, ENERSA o Dist.) y no cae en las anteriores |
+
+«Otras tareas» = montaje, construcción, instalación, postes, columnas, SETD/SETR,
+acometidas, reconexiones, refuerzos, cambios o LAP.
 
 ## Sobre la extracción (importante)
 

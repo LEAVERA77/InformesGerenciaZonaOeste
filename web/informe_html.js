@@ -8,7 +8,8 @@
 import {
   metrics, detectarAnio, money, mm, pct, num, fechaAR, corta,
   ETIQUETA_ESTADO, COLOR_ESTADO, COLOR_TIPO, PALETA, MESES,
-  distOrdenado, estadoOrdenado,
+  distOrdenado, estadoOrdenado, CATEGORIAS, CATEGORIAS_INVERSION, CATEGORIA_COLOR, CATEGORIA_DETALLE,
+  categoria, motivoCorto,
 } from "./metrics.js";
 
 const esc = (s) => String(s ?? "")
@@ -36,7 +37,23 @@ function donaConValores(labels, values, colors, total) {
       radius: "96%",
       layout: { padding: 10 },
       plugins: {
-        legend: { position: "right", labels: { boxWidth: 12, boxHeight: 12, padding: 11, font: { size: 12 } } },
+        legend: {
+          position: "right",
+          labels: {
+            boxWidth: 12, boxHeight: 12, padding: 11, font: { size: 12 },
+            generateLabels: (chart) => {
+              const ds = chart.data.datasets[0];
+              const tot = ds.data.reduce((a, b) => a + b, 0) || 1;
+              return chart.data.labels.map((l, i) => ({
+                text: `${l} · ${num(ds.data[i])} (${pct(ds.data[i] / tot * 100)})`,
+                fillStyle: ds.backgroundColor[i],
+                strokeStyle: ds.backgroundColor[i],
+                fontColor: "#334155",
+                index: i,
+              }));
+            },
+          },
+        },
         tooltip: {
           callbacks: {
             label: (c) => `${c.label}: ${num(c.parsed)} (${pct(tot ? c.parsed / tot * 100 : 0)})`,
@@ -132,6 +149,9 @@ function tabla(headers, filas, clases = "", alinear = {}) {
 /** Devuelve { html, charts } — charts se inicializan después de insertar el HTML. */
 export function buildInforme(rows, meta, titulo, opciones = {}) {
   const chartSrc = opciones.chartSrc || "vendor/chart.umd.js";
+  const distritos = Array.isArray(opciones.distritos) ? opciones.distritos : null;
+  // Informe de un solo distrito: se aclara en el título y el subtítulo.
+  if (distritos && distritos.length === 1) titulo = `Informe de obras · Distrito ${distritos[0]}`;
   const m = metrics(rows);
   const anio = detectarAnio(rows, meta);
   const dist = distOrdenado(m);
@@ -193,7 +213,7 @@ export function buildInforme(rows, meta, titulo, opciones = {}) {
 
   // motivos de devolución
   const obs = {};
-  rows.forEach((r) => { if (r.observacion) obs[r.observacion] = (obs[r.observacion] || 0) + 1; });
+  rows.forEach((r) => { const mo = motivoCorto(r.observacion); if (mo) obs[mo] = (obs[mo] || 0) + 1; });
   const obsHTML = Object.keys(obs).length
     ? `<ul class="lista-obs">${Object.entries(obs).sort((a, b) => b[1] - a[1])
       .map(([k, v]) => `<li>${esc(k)} — <strong>${v}</strong> ${v === 1 ? "obra" : "obras"}</li>`).join("")}</ul>`
@@ -216,18 +236,6 @@ export function buildInforme(rows, meta, titulo, opciones = {}) {
     ${cols.map((c) => `<th class="num">${esc(c)}</th>`).join("")}</tr></thead><tbody>${heatRows}</tbody></table></div>`;
 
   /* ------------------------------------------------- 3. Oficial vs adjudicado */
-  addChart("chComp", {
-    type: "bar",
-    data: {
-      labels: ["Monto oficial", "Monto adjudicado", "Ahorro"],
-      datasets: [{ data: [m.totOf, m.totAdj, m.difTotal], backgroundColor: ["#6f42c1", "#198754", "#fd7e14"], borderRadius: 6 }],
-    },
-    options: {
-      indexAxis: "y", plugins: { legend: { display: false } },
-      scales: { x: { ticks: { callback: (v) => "$ " + mm(v), font: { size: 10 } } } },
-    },
-  });
-
   const porDistAhorro = Object.entries(m.porDistrito)
     .map(([k, v]) => [k, media(v.ahorros)])
     .sort((a, b) => (b[1] ?? -999) - (a[1] ?? -999));
@@ -348,10 +356,63 @@ export function buildInforme(rows, meta, titulo, opciones = {}) {
     options: { plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, ticks: { precision: 0 } } } },
   });
 
-  const tipos = Object.entries(m.porTipo).sort((a, b) => b[1].n - a[1].n);
+  // Categorías de obra (inversión, podas, limpieza de traza, mantenimiento,
+  // mandatorias y Secretaría de Energía), siempre en el mismo orden.
+  const cats = CATEGORIAS
+    .filter((c) => m.porCategoria[c])
+    .map((c) => [c, m.porCategoria[c]]);
   addChart("chTipo", donaConValores(
-    tipos.map(([k]) => k), tipos.map(([, v]) => v.n),
-    tipos.map(([k]) => COLOR_TIPO[k] || "#94a3b8"), m.n));
+    cats.map(([k]) => k), cats.map(([, v]) => v.n),
+    cats.map(([k]) => CATEGORIA_COLOR[k] || "#94a3b8"), m.n));
+  // Inversión por distrito, separando limpieza de traza, podas y mantenimiento.
+  const matInv = {};
+  rows.forEach((r) => {
+    const c = categoria(r);
+    if (!CATEGORIAS_INVERSION.includes(c)) return;
+    const k = `${c}|${r.distrito}`;
+    matInv[k] = (matInv[k] || 0) + 1;
+  });
+  const distInv = [...dist].map(([k]) => k);
+  addChart("chCatDist", {
+    type: "bar",
+    data: {
+      labels: distInv,
+      datasets: CATEGORIAS_INVERSION.map((c) => ({
+        label: c,
+        data: distInv.map((d) => matInv[`${c}|${d}`] || 0),
+        backgroundColor: CATEGORIA_COLOR[c],
+        borderRadius: 4,
+      })),
+    },
+    options: {
+      plugins: { legend: { position: "bottom" } },
+      scales: { x: { stacked: true }, y: { stacked: true, beginAtZero: true, ticks: { precision: 0 } } },
+    },
+  });
+
+  const filasCat = cats.map(([k, v]) => [
+    `<span class="chip" style="background:${CATEGORIA_COLOR[k] || "#94a3b8"}">${esc(k)}</span>`,
+    num(v.n), pct(v.n / m.n * 100), money(v.of), pct(v.of / m.totOf * 100),
+    money(v.adj || null), pct(media(v.ahorros)),
+  ]);
+  const tablaCat = tabla(["Categoría", "Obras", "% obras", "Monto oficial", "% monto",
+    "Monto adjudicado", "Ahorro medio"], filasCat, "t-datos",
+    { 1: "num", 2: "num", 3: "num", 4: "num", 5: "num", 6: "num" });
+
+  addChart("chCatMonto", {
+    type: "bar",
+    data: {
+      labels: cats.map(([k]) => k),
+      datasets: [
+        { label: "Monto oficial", data: cats.map(([, v]) => v.of), backgroundColor: "#6f42c1", borderRadius: 5 },
+        { label: "Monto adjudicado", data: cats.map(([, v]) => v.adj), backgroundColor: "#198754", borderRadius: 5 },
+      ],
+    },
+    options: {
+      indexAxis: "y", plugins: { legend: { position: "bottom" } },
+      scales: { x: { ticks: { callback: (v) => "$ " + mm(v), font: { size: 10 } } } },
+    },
+  });
 
   const tramos = [["≤ 30 d", 30], ["31-60 d", 60], ["61-90 d", 90], ["91-180 d", 180], [">180 d", Infinity]];
   let acum = 0;
@@ -372,26 +433,45 @@ export function buildInforme(rows, meta, titulo, opciones = {}) {
   /* ------------------------------------------------- 6. Top obras */
   const top = rows.filter((r) => r.monto_oficial).sort((a, b) => b.monto_oficial - a.monto_oficial).slice(0, 12);
   const filasTop = top.map((r) => [
-    esc(r.expte), esc(r.distrito), esc(corta(r.descripcion || r.direccion || "", 78)),
+    esc(r.expte), esc(r.distrito), esc(categoria(r)), esc(corta(r.descripcion || r.direccion || "", 78)),
     money(r.monto_oficial), money(r.monto_adjudicado), pct(r.ahorro_pct),
     esc(ETIQUETA_ESTADO[r.estado] || r.estado),
   ]);
-  const tablaTop = tabla(["Expte", "Distrito", "Obra", "Oficial", "Adjudicado", "Ahorro", "Estado"],
-    filasTop, "t-datos comp", { 3: "num", 4: "num", 5: "num" });
+  const tablaTop = tabla(["Expte", "Distrito", "Categoría", "Obra", "Oficial", "Adjudicado", "Ahorro", "Estado"],
+    filasTop, "t-datos comp", { 4: "num", 5: "num", 6: "num" });
 
   /* ------------------------------------------------- 7. Tabla completa */
   const filasAll = rows.map((r) => [
     esc(r.expte), esc(r.concurso_compras || "—"), fechaAR(r.fecha_carga), esc(r.distrito),
-    esc(r.tipo || ""), esc(ETIQUETA_ESTADO[r.estado] || r.estado),
+    esc(categoria(r)), esc(ETIQUETA_ESTADO[r.estado] || r.estado),
     esc(corta(r.descripcion || "", 115)),
     money(r.monto_oficial), money(r.monto_adjudicado), pct(r.ahorro_pct),
     esc(corta(r.contratista || "—", 24)), esc(r.estado),
   ]);
   const tablaAll = tabla(
-    ["Expte", "Concurso", "Carga", "Distrito", "Tipo", "Estado", "Descripción",
+    ["Expte", "Concurso", "Carga", "Distrito", "Categoría", "Estado", "Descripción",
       "Monto oficial", "Monto adjudicado", "Ahorro", "Contratista", "_estado"],
     filasAll, "t-datos t-all comp",
     { 7: "num", 8: "num", 9: "num" });
+
+  // Matriz categoría × distrito
+  const distNombres = dist.map(([k]) => k);
+  const matCat = {};
+  rows.forEach((r) => {
+    const c = categoria(r);
+    const k = `${c}|${r.distrito}`;
+    matCat[k] = (matCat[k] || 0) + 1;
+  });
+  const filasCatDist = cats.map(([c]) => [
+    `<strong>${esc(c)}</strong>`,
+    ...distNombres.map((d) => {
+      const v = matCat[`${c}|${d}`] || 0;
+      return v ? `<strong>${v}</strong>` : "—";
+    }),
+    `<strong>${num(m.porCategoria[c].n)}</strong>`,
+  ]);
+  const tablaCatDist = tabla(["Categoría", ...distNombres, "Total"], filasCatDist, "t-datos",
+    Object.fromEntries(distNombres.map((_, i) => [i + 1, "num"])));
 
   const distOpts = dist.map(([k]) => `<option value="${esc(k)}">${esc(k)}</option>`).join("");
   const estOpts = est.map(([k]) => `<option value="${esc(k)}">${esc(ETIQUETA_ESTADO[k] || k)}</option>`).join("");
@@ -423,7 +503,7 @@ export function buildInforme(rows, meta, titulo, opciones = {}) {
 </head><body>
 <header class="hero"><div class="hero-in">
   <h1>${esc(titulo)}</h1>
-  <p>Informe ejecutivo de obras · distribución por distrito, estados, montos oficiales y adjudicados</p>
+  <p>Informe ejecutivo de obras · distribución por distrito, estados, montos oficiales y adjudicados${distritos && distritos.length < 3 ? ` · ${distritos.join(" · ")}` : ""}</p>
   <span class="badge">Generado el ${new Date().toLocaleString("es-AR", { dateStyle: "short", timeStyle: "short" })} · ${m.n} sub-obras · ${m.nExpedientes} expedientes</span>
 </div></header>
 <div class="wrap">
@@ -456,12 +536,8 @@ export function buildInforme(rows, meta, titulo, opciones = {}) {
   ${card("Matriz distrito × estado", heat, "Cantidad de sub-obras en cada combinación. El color indica concentración.")}
 
   <h2 class="sec">3 · Monto oficial vs. monto adjudicado</h2>
-  <div class="grid g2">
-    ${card("Comparación de montos totales", `<div class="chart-box"><canvas id="chComp"></canvas></div>`,
-    `Diferencia global: ${money(m.difTotal)} (${pct(m.difPct)} del oficial).`)}
-    ${card("Ahorro medio por distrito", `<div class="chart-box"><canvas id="chAhorroDist"></canvas></div>`,
-    "Promedio de (oficial − adjudicado) / oficial, sólo obras con adjudicación.")}
-  </div>
+  ${card("Ahorro medio por distrito", `<div class="chart-box"><canvas id="chAhorroDist"></canvas></div>`,
+    `Promedio de (oficial − adjudicado) / oficial, sólo obras con adjudicación. Diferencia global: ${money(m.difTotal)} (${pct(m.difPct)} del oficial).`)}
   ${card("Cómo se reparte el ahorro entre las obras", `<div class="grid g3" style="gap:10px">
       ${kpi("Adjudicadas por debajo", num(m.nBajo), "ahorro positivo", "#059669")}
       ${kpi("Adjudicadas por encima", num(m.nSobre), "desvío negativo", "#dc2626")}
@@ -486,8 +562,12 @@ export function buildInforme(rows, meta, titulo, opciones = {}) {
   ${card("Obras cargadas por mes", `<div class="chart-box"><canvas id="chMes"></canvas></div>`,
     "Según la fecha de carga del expediente.")}
   <div class="grid g2">
-    ${card("Tipo de intervención", `<div class="chart-box alto"><canvas id="chTipo"></canvas></div>`,
-    `Obras mandatorias vs. mantenimiento (MMTO). Mantenimiento: ${money(m.ofMmto)} oficiales.`)}
+    ${card("Categoría de las obras", `<div class="chart-box alto"><canvas id="chTipo"></canvas></div>`,
+    `Inversión (${CATEGORIA_DETALLE["Inversión"]}), separada en limpieza de traza, podas y mantenimiento; más mandatorias y Secretaría de Energía.`)}
+    ${card("Inversión por distrito", `<div class="chart-box"><canvas id="chCatDist"></canvas></div>`,
+    "Cantidad de obras de inversión en cada distrito, separando limpieza de traza, podas y mantenimiento.")}
+  </div>
+  <div class="grid g2">
     ${card("Plazos de ejecución", `<div class="grid g3" style="gap:10px">
         ${kpi("Plazo medio", m.plazoMedio ? Math.round(m.plazoMedio) + " d" : "—", "inicio → fin", "#17a2b8")}
         ${kpi("Mediana", m.plazoMediano ? Math.round(m.plazoMediano) + " d" : "—", "valor central", "#6f42c1")}
@@ -496,6 +576,13 @@ export function buildInforme(rows, meta, titulo, opciones = {}) {
       <div class="chart-box"><canvas id="chPlazos"></canvas></div>`,
     "Días corridos entre Fecha Inicio y Fecha Fin declaradas.")}
   </div>
+
+  <div class="grid g2">
+    ${card("Monto oficial y adjudicado por categoría", `<div class="chart-box"><canvas id="chCatMonto"></canvas></div>`,
+    "Comparación de importes entre categorías de obra.")}
+    ${card("Detalle por categoría", tablaCat, "Cantidad, participación, montos y ahorro medio de cada categoría.")}
+  </div>
+  ${card("Categoría por distrito", tablaCatDist, "Cantidad de sub-obras de cada categoría en cada distrito.")}
 
   <h2 class="sec">6 · Obras más relevantes por monto</h2>
   ${card("Top 12 obras por monto oficial", tablaTop, "Ordenadas por importe oficial.")}
