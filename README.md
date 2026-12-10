@@ -1,20 +1,61 @@
 # Informes · Gerencia Zona Oeste
 
-Aplicación web para generar informes de obras de la **Gerencia Zona Oeste
-(ENERSA)** a partir del listado en PDF: se arrastra el archivo en el navegador,
-se extraen los datos y se generan **dos informes**:
+Generador de informes de obras de la **Gerencia Zona Oeste (ENERSA)** a partir
+del listado en PDF. Hay **dos formas de usarlo**, con el mismo resultado:
+
+| Versión | Dónde corre | Cómo se usa |
+|---|---|---|
+| **Página publicada (GitHub Pages)** | 100 % en el navegador | Se abre https://leavera77.github.io/InformesGerenciaZonaOeste/, se arrastra el PDF y se descarga el informe |
+| **Aplicación Flask** | En un servidor (o local) | `python app.py` y se trabaja igual, con endpoints JSON/CSV adicionales |
+
+En ambos casos el informe incluye:
 
 - **Informe web (HTML)**: gráficos, tablas, filtros y exportación a CSV.
 - **Informe Word (.docx)**: formato A4, encabezado
   «ENERSA - Gerencia Zona Oeste (año)» y numeración de página en el pie.
 
+## Versión sin servidor (GitHub Pages)
+
+La página publicada **no necesita backend**: el PDF se lee con `pdf.js`, los
+indicadores se calculan en el propio navegador y el Word se arma con la
+librería `docx`. El archivo **no se sube a ningún servidor**.
+
+1. Abrir https://leavera77.github.io/InformesGerenciaZonaOeste/
+2. Arrastrar el PDF del listado (o usar «Probar con el listado de ejemplo 2026»).
+3. Revisar el resumen que aparece y elegir:
+   - **Descargar informe en Word (.docx)**
+   - **Ver informe web** (se abre en una pestaña nueva, con los gráficos)
+   - **Descargar HTML** (archivo autocontenido para compartir)
+
+Archivos de esta versión:
+
 ```
-                        ┌──► generar_informe.py  ──►  informes/informe_zona_oeste.html
-PDF del listado  ──►    │
-extractor/parse_pdf.py  └──► exportar_docx.py    ──►  informes/informe_zona_oeste.docx
-        │
-        └──► datos/obras.json + datos/obras.csv
+index.html            página de carga (servida por GitHub Pages)
+web/app.js            controlador: carga del PDF, progreso y descargas
+web/parse.js          extractor por coordenadas (espejo de extractor/parse_pdf.py)
+web/metrics.js        indicadores y formateo (espejo de generar_informe.py)
+web/informe_html.js   informe web con Chart.js
+web/informe_docx.js   informe Word A4 con la librería docx
+web/vendor/           pdf.js, Chart.js y docx (copias locales, sin CDN)
 ```
+
+> Todo el sitio funciona sin conexión a servicios externos: las librerías están
+> vendorizadas en `web/vendor/` (no se usa ningún CDN).
+
+Para probar la página en tu computadora hace falta servirla con un servidor
+estático (los módulos JavaScript no se pueden cargar desde `file://`):
+
+```bash
+python3 -m http.server 8777
+# luego abrir http://127.0.0.1:8777/index.html
+```
+
+### Encabezado y pie del Word
+
+- **Encabezado**: «ENERSA - Gerencia Zona Oeste (año)», con línea azul.
+- **Pie**: identificación del informe y «Página X de Y» con campos de Word
+  (`PAGE` / `NUMPAGES`), que se actualizan al abrir o imprimir el documento.
+- **Hoja A4** con márgenes de 2 cm; el anexo final va en **A4 horizontal**.
 
 ## Usar la app web
 
@@ -125,6 +166,8 @@ Si el PDF cambia de estructura, los límites de columna están todos juntos en
 
 ```
 .
+├── index.html                   # versión sin servidor (GitHub Pages)
+├── web/                         # JS de la versión sin servidor + librerías
 ├── app.py                       # app web (Flask): subir PDF y generar informes
 ├── templates/index.html         # interfaz de carga
 ├── build.sh                     # pipeline completo por consola
@@ -134,6 +177,7 @@ Si el PDF cambia de estructura, los límites de columna están todos juntos en
 │   └── parse_pdf.py             # PDF -> datos/obras.json + obras.csv
 ├── datos/
 │   ├── origen/                  # PDF de entrada
+│   ├── obras.pdf                # copia del listado (ejemplo de la página)
 │   ├── obras.json               # datos extraídos (fuente del informe)
 │   └── obras.csv                # misma info en CSV (;) para Excel
 ├── informes/
@@ -151,3 +195,14 @@ Cuando llegue un listado nuevo tenés dos caminos:
 - **Consola**: reemplazás el PDF en `datos/origen/` y corrés `./build.sh`.
 
 En ambos casos los informes se regeneran completos con los nuevos datos.
+
+## Verificación de la paridad entre ambas versiones
+
+La versión de navegador se contrastó fila por fila contra
+`datos/obras.json` (generado con Python). Resultado sobre el listado 2026:
+
+- 398 sub-obras y 184 expedientes en las dos versiones;
+- monto oficial **5.048.893.635,95** y adjudicado **3.138.219.536,20** idénticos;
+- distrito, estado, contratista y montos coinciden en el 100 % de las filas;
+- las únicas diferencias son de espaciado en descripciones (pdf.js pega palabras
+  de la misma celda) y no afectan ningún indicador.

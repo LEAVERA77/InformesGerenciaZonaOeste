@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="es-AR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Informes de obras · Gerencia Zona Oeste</title>
+<meta name="description" content="Generador de informes de obras de la Gerencia Zona Oeste de ENERSA: cargá el listado en PDF y descargá el informe en Word o en HTML. Todo se procesa en tu navegador.">
+<style>
+  :root{
+    --bg:#070f1f; --panel:#0e1a30; --panel2:#132241; --line:#22345a;
+    --ink:#eaf1ff; --muted:#93a4c4; --brand:#2f7bff; --brand2:#22d3a6;
+    --ok:#22c55e; --err:#ef4444; --warn:#f59e0b;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{
+    background:
+      radial-gradient(1100px 600px at 15% -10%, #123a86 0%, transparent 60%),
+      radial-gradient(900px 500px at 100% 0%, #0b6b58 0%, transparent 55%),
+      var(--bg);
+    color:var(--ink);
+    font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    min-height:100vh;
+  }
+  a{color:var(--brand2)}
+  .wrap{max-width:1080px;margin:0 auto;padding:0 22px}
+  header{padding:54px 0 26px;text-align:center}
+  .logo{display:inline-flex;align-items:center;gap:12px;font-weight:800;letter-spacing:.14em;
+    font-size:12px;color:var(--brand2);text-transform:uppercase}
+  .logo svg{width:26px;height:26px}
+  h1{margin:18px 0 10px;font-size:clamp(28px,5vw,46px);line-height:1.1;letter-spacing:-1.2px}
+  h1 span{background:linear-gradient(100deg,#5ea0ff,#22d3a6 70%);-webkit-background-clip:text;background-clip:text;color:transparent}
+  .sub{color:var(--muted);max-width:660px;margin:0 auto;font-size:16.5px}
+  .card{
+    background:linear-gradient(180deg,rgba(19,34,65,.96),rgba(12,24,45,.96));
+    border:1px solid var(--line);border-radius:20px;padding:26px;
+    box-shadow:0 24px 60px -30px rgba(0,0,0,.9);
+  }
+  #panel-carga{margin:26px 0 8px}
+  #drop{
+    display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;
+    border:2px dashed #2b4677;border-radius:16px;padding:38px 20px;cursor:pointer;
+    transition:.18s;background:rgba(47,123,255,.05);text-align:center;
+  }
+  #drop:hover,#drop.sobre{border-color:var(--brand);background:rgba(47,123,255,.12)}
+  #drop .ico{width:44px;height:44px;color:var(--brand)}
+  #drop strong{font-size:17px}
+  #drop small{color:var(--muted)}
+  #file{display:none}
+  .btn{
+    display:inline-flex;align-items:center;gap:9px;border:none;border-radius:12px;cursor:pointer;
+    font:600 15px/1 inherit;padding:13px 20px;transition:.15s;font-family:inherit;font-size:15px;
+  }
+  .btn-prim{background:linear-gradient(100deg,var(--brand),#1d5fd8);color:#fff;box-shadow:0 10px 24px -12px #2f7bff}
+  .btn-prim:hover{transform:translateY(-1px);filter:brightness(1.08)}
+  .btn-sec{background:#1b2d4f;color:var(--ink);border:1px solid var(--line)}
+  .btn-sec:hover{background:#22375f}
+  .btn-ghost{background:transparent;color:var(--muted);border:1px solid var(--line)}
+  .btn-ghost:hover{color:var(--ink);border-color:var(--brand)}
+  .btn:disabled{opacity:.6;cursor:progress;transform:none}
+  .barra-wrap{height:8px;background:#162546;border-radius:99px;overflow:hidden;margin-top:20px}
+  #barra{height:100%;width:4%;border-radius:99px;background:linear-gradient(90deg,var(--brand),var(--brand2));transition:width .4s}
+  #paso{margin:10px 0 0;color:var(--muted);font-size:13.5px;text-align:center}
+  .aviso{margin:16px 0;padding:13px 16px;border-radius:12px;font-size:14.5px;border:1px solid}
+  .aviso.error{background:rgba(239,68,68,.12);border-color:rgba(239,68,68,.5);color:#ffc9c9}
+  .aviso.ok{background:rgba(34,197,94,.12);border-color:rgba(34,197,94,.5);color:#b9f6ce}
+  #resultado{margin-top:20px}
+  .mini-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px}
+  .mini-kpis>div{background:rgba(255,255,255,.04);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+  .mini-kpis span{display:block;font-size:10.5px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);font-weight:700}
+  .mini-kpis strong{font-size:18px;letter-spacing:-.4px}
+  .dist-linea{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0 6px}
+  .pill{background:rgba(47,123,255,.14);border:1px solid #2b4677;border-radius:99px;padding:3px 11px;font-size:13px}
+  .archivo{color:var(--muted);font-size:12.5px;margin:6px 0 18px;word-break:break-word}
+  .acciones{display:flex;flex-wrap:wrap;gap:10px}
+  .demo-linea{margin:18px 0 0;font-size:13.5px;color:var(--muted);display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .demo-linea .btn{padding:8px 13px;font-size:13px}
+  .spin{width:15px;height:15px;border-radius:50%;border:2px solid rgba(255,255,255,.35);border-top-color:#fff;display:inline-block;animation:g .7s linear infinite}
+  @keyframes g{to{transform:rotate(360deg)}}
+  .pasos{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px;margin:34px 0 10px}
+  .paso{background:rgba(255,255,255,.03);border:1px solid var(--line);border-radius:14px;padding:16px}
+  .paso b{display:block;font-size:13px;color:var(--brand2);letter-spacing:.06em;text-transform:uppercase;margin-bottom:4px}
+  .paso p{margin:0;color:var(--muted);font-size:13.5px}
+  h2{font-size:20px;margin:44px 0 12px;letter-spacing:-.3px}
+  .secciones{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
+  .secciones div{background:rgba(255,255,255,.03);border:1px solid var(--line);border-radius:12px;padding:14px 16px;font-size:14px;color:var(--muted)}
+  .secciones b{color:var(--ink)}
+  details{background:rgba(255,255,255,.03);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin-top:12px}
+  summary{cursor:pointer;font-weight:600;color:var(--ink)}
+  details p,details li{color:var(--muted);font-size:14px}
+  footer{text-align:center;color:#6a7c9c;font-size:13px;padding:46px 0 34px}
+  footer a{color:#8fb2ef}
+  code{background:#16264a;padding:1px 6px;border-radius:5px;font-size:13px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="logo">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M13 2 4 14h6l-1 8 9-12h-6l1-8Z" stroke-linejoin="round"/></svg>
+      ENERSA · Gerencia Zona Oeste
+    </div>
+    <h1>Informe de obras <span>en un clic</span></h1>
+    <p class="sub">Cargá el listado de obras en PDF y descargá el informe ejecutivo en Word o en HTML:
+      distribución por distrito, estados, montos oficiales y adjudicados, desvíos, contratistas y plazos.</p>
+  </header>
+
+  <section class="card" id="panel-carga">
+    <div id="drop" role="button" tabindex="0" aria-label="Seleccionar el PDF del listado de obras">
+      <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
+        <path d="M12 16V4m0 0L7 9m5-5 5 5" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" stroke-linecap="round"/>
+      </svg>
+      <strong>Arrastrá el PDF acá o hacé clic para elegirlo</strong>
+      <small>Listado de obras de la Gerencia Zona Oeste · el archivo no se sube a ningún servidor</small>
+      <input type="file" id="file" accept="application/pdf,.pdf">
+    </div>
+
+    <div id="progreso" hidden>
+      <div class="barra-wrap"><div id="barra"></div></div>
+      <p id="paso">Leyendo el PDF…</p>
+    </div>
+
+    <div id="aviso" hidden></div>
+
+    <p class="demo-linea">¿No tenés el PDF a mano? <button class="btn btn-ghost" id="btn-demo">Probar con el listado de ejemplo 2026</button></p>
+
+    <div id="resultado" hidden>
+      <div id="resumen"></div>
+      <div class="acciones">
+        <button class="btn btn-prim" id="btn-docx">⬇ Descargar informe en Word (.docx)</button>
+        <button class="btn btn-sec" id="btn-html">Ver informe web</button>
+        <button class="btn btn-ghost" id="btn-bajar-html">Descargar HTML</button>
+      </div>
+    </div>
+  </section>
+
+  <div class="pasos">
+    <div class="paso"><b>1 · Cargar</b><p>Elegís el PDF del listado. Se lee en tu navegador: no se sube nada a internet.</p></div>
+    <div class="paso"><b>2 · Procesar</b><p>Se extraen todas las filas por coordenadas y se reconstruyen las celdas combinadas.</p></div>
+    <div class="paso"><b>3 · Revisar</b><p>Obtenés cifras clave, % por distrito y estado, y desvíos de montos.</p></div>
+    <div class="paso"><b>4 · Descargar</b><p>Informe Word A4 con encabezado y numeración, o informe HTML para compartir.</p></div>
+  </div>
+
+  <h2>Qué incluye el informe</h2>
+  <div class="secciones">
+    <div><b>1 · Resumen ejecutivo</b><br>Cifras globales y estado de gestión.</div>
+    <div><b>2 · Distritos</b><br>% de obras, montos y avance por distrito.</div>
+    <div><b>3 · Estados</b><br>Finalizadas, en ejecución, devueltas, sin adjudicar.</div>
+    <div><b>4 · Oficial vs. adjudicado</b><br>Ahorro global, por distrito y mayores desvíos.</div>
+    <div><b>5 · Contratistas</b><br>Ranking por monto y participación.</div>
+    <div><b>6 · Evolución</b><br>Altas por mes, tipo de obra y plazos.</div>
+    <div><b>7 · Top de obras</b><br>Las 12 obras de mayor monto oficial.</div>
+    <div><b>Anexo</b><br>Detalle completo de todas las sub-obras.</div>
+  </div>
+
+  <details>
+    <summary>¿Cómo se procesan los datos?</summary>
+    <p>El PDF se analiza palabra por palabra con <code>pdf.js</code>. Cada palabra se asigna a una
+    columna según su coordenada X y a una fila según su coordenada Y; luego se propagan las
+    celdas combinadas (expediente, distrito, estado) hacia las sub-obras que las comparten.</p>
+    <p>El documento Word se arma con la librería <code>docx</code> y los gráficos con
+    <code>Chart.js</code>, todo dentro del navegador. Ningún dato sale de tu equipo.</p>
+  </details>
+
+  <details>
+    <summary>¿Y la versión con Python?</summary>
+    <p>El repositorio incluye además una aplicación Flask (<code>app.py</code>) que hace el mismo
+    trabajo en un servidor y agrega la descarga en CSV y JSON. Esta página es la versión sin
+    servidor, pensada para GitHub Pages.</p>
+  </details>
+
+  <footer>
+    Informes Gerencia Zona Oeste · <a href="https://github.com/LEAVERA77/InformesGerenciaZonaOeste">repositorio</a>
+  </footer>
+</div>
+<script src="web/vendor/chart.umd.js"></script>
+<script src="web/vendor/docx.iife.js"></script>
+<script type="module" src="web/app.js"></script>
+</body>
+</html>
