@@ -17,6 +17,100 @@ const esc = (s) => String(s ?? "")
 
 const media = (a) => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
 
+/**
+ * Configuración de dona con el valor y el porcentaje en cada porción, leyenda
+ * a la derecha y tamaño encuadrado dentro de la tarjeta.
+ */
+function donaConValores(labels, values, colors, total) {
+  const tot = total || values.reduce((a, b) => a + b, 0);
+  return {
+    type: "doughnut",
+    data: {
+      labels,
+      datasets: [{
+        data: values, backgroundColor: colors, borderWidth: 2, borderColor: "#fff",
+      }],
+    },
+    options: {
+      cutout: "52%",
+      radius: "96%",
+      layout: { padding: 10 },
+      plugins: {
+        legend: { position: "right", labels: { boxWidth: 12, boxHeight: 12, padding: 11, font: { size: 12 } } },
+        tooltip: {
+          callbacks: {
+            label: (c) => `${c.label}: ${num(c.parsed)} (${pct(tot ? c.parsed / tot * 100 : 0)})`,
+          },
+        },
+        // sin plugin externo: los rótulos se dibujan con un plugin propio
+        valores: { total: tot },
+      },
+    },
+  };
+}
+
+/** Plugin: escribe la cantidad sobre cada barra (gráfico de tramos). */
+const PLUGIN_BARRAS = function () {
+  return {
+    id: "valoresBarras",
+    afterDatasetsDraw(chart) {
+      const { ctx } = chart;
+      const meta = chart.getDatasetMeta(0);
+      ctx.save();
+      ctx.textAlign = "center";
+      ctx.textBaseline = "bottom";
+      ctx.font = "700 12px system-ui, sans-serif";
+      ctx.fillStyle = "#1c2333";
+      meta.data.forEach((barra, i) => {
+        const v = chart.data.datasets[0].data[i];
+        if (!v) return;
+        ctx.fillText(num(v), barra.x, barra.y - 6);
+      });
+      ctx.restore();
+    },
+  };
+};
+
+/** Plugin de Chart.js que escribe el valor/porcentaje sobre cada porción. */
+const PLUGIN_VALORES = function () {
+  return {
+    id: "valores",
+    afterDatasetsDraw(chart) {
+      const { ctx } = chart;
+      const meta = chart.getDatasetMeta(0);
+      const total = chart.data.datasets[0].data.reduce((a, b) => a + b, 0) || 1;
+      ctx.save();
+      meta.data.forEach((arco, i) => {
+        const valor = chart.data.datasets[0].data[i];
+        if (!valor) return;
+        const p = valor / total * 100;
+        const pos = arco.tooltipPosition();
+        const etiqueta = String(chart.data.labels[i] || "");
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        if (p >= 9) {
+          ctx.fillStyle = "#fff";
+          ctx.font = "700 15px system-ui, sans-serif";
+          ctx.fillText(num(valor), pos.x, pos.y - 8);
+          ctx.font = "600 11.5px system-ui, sans-serif";
+          ctx.fillText(pct(p, p >= 10 ? 0 : 1), pos.x, pos.y + 9);
+        } else {
+          // porciones chicas: el porcentaje va afuera, en gris
+          const ang = (arco.startAngle + arco.endAngle) / 2;
+          const r = (arco.innerRadius + arco.outerRadius) / 2;
+          const x = arco.x + Math.cos(ang) * (r + 30);
+          const y = arco.y + Math.sin(ang) * (r + 30);
+          ctx.fillStyle = "#475569";
+          ctx.font = "700 11px system-ui, sans-serif";
+          ctx.textAlign = Math.cos(ang) >= 0 ? "left" : "right";
+          ctx.fillText(`${num(valor)} · ${pct(p, 1)}`, x, y);
+        }
+      });
+      ctx.restore();
+    },
+  };
+};
+
 function kpi(label, valor, detalle = "", color = "#0d6efd") {
   return `<div class="kpi" style="--k:${color}">
     <div class="kpi-label">${esc(label)}</div>
@@ -57,14 +151,9 @@ export function buildInforme(rows, meta, titulo, opciones = {}) {
   ].join("");
 
   /* ------------------------------------------------- 1. Distritos */
-  addChart("chDist", {
-    type: "doughnut",
-    data: {
-      labels: dist.map(([k]) => k),
-      datasets: [{ data: dist.map(([, v]) => v.n), backgroundColor: dist.map((_, i) => PALETA[i % PALETA.length]), borderWidth: 2, borderColor: "#fff" }],
-    },
-    options: { cutout: "58%", plugins: { legend: { position: "right", labels: { boxWidth: 12, font: { size: 12 } } } } },
-  });
+  addChart("chDist", donaConValores(
+    dist.map(([k]) => k), dist.map(([, v]) => v.n),
+    dist.map((_, i) => PALETA[i % PALETA.length]), m.n));
   addChart("chDistMonto", {
     type: "bar",
     data: {
@@ -90,18 +179,9 @@ export function buildInforme(rows, meta, titulo, opciones = {}) {
     { 1: "num", 2: "num", 3: "num", 4: "num", 5: "num", 6: "num", 7: "num" });
 
   /* ------------------------------------------------- 2. Estados */
-  addChart("chEstado", {
-    type: "doughnut",
-    data: {
-      labels: est.map(([k]) => ETIQUETA_ESTADO[k] || k),
-      datasets: [{
-        data: est.map(([, v]) => v.n),
-        backgroundColor: est.map(([k], i) => COLOR_ESTADO[k] || PALETA[i % PALETA.length]),
-        borderWidth: 2, borderColor: "#fff",
-      }],
-    },
-    options: { cutout: "58%", plugins: { legend: { position: "right", labels: { boxWidth: 12, font: { size: 12 } } } } },
-  });
+  addChart("chEstado", donaConValores(
+    est.map(([k]) => ETIQUETA_ESTADO[k] || k), est.map(([, v]) => v.n),
+    est.map(([k], i) => COLOR_ESTADO[k] || PALETA[i % PALETA.length]), m.n));
 
   const filasEst = est.map(([k, v]) => [
     `<span class="chip" style="background:${COLOR_ESTADO[k] || "#adb5bd"}">${esc(ETIQUETA_ESTADO[k] || k)}</span>`,
@@ -173,33 +253,66 @@ export function buildInforme(rows, meta, titulo, opciones = {}) {
   const tablaDesv = tabla(["Expte", "Distrito", "Contratista", "Oficial", "Adjudicado", "Desvío"],
     filasDesv, "t-datos", { 3: "num", 4: "num", 5: "num" });
 
-  addChart("chDisp", {
-    type: "scatter",
+  addChart("chTramos", {
+    type: "bar",
     data: {
-      datasets: Object.entries(COLOR_ESTADO).map(([k, color]) => ({
-        label: ETIQUETA_ESTADO[k] || k,
-        data: rows.filter((r) => r.monto_oficial && r.ahorro_pct !== null && r.estado === k)
-          .map((r) => ({ x: r.monto_oficial / 1e6, y: r.ahorro_pct, _o: r })),
-        backgroundColor: color, pointRadius: 3.5, pointHoverRadius: 6,
-      })),
+      labels: m.tramosAhorro.map((t) => t.etiqueta),
+      datasets: [{
+        data: m.tramosAhorro.map((t) => t.n),
+        backgroundColor: m.tramosAhorro.map((t) => t.color),
+        borderRadius: 6,
+        // el valor se escribe arriba de cada barra (sin plugin externo)
+        _total: m.nConAdj,
+      }],
     },
     options: {
+      layout: { padding: { top: 22 } },
       plugins: {
-        legend: { labels: { boxWidth: 10, font: { size: 11 } } },
+        legend: { display: false },
         tooltip: {
           callbacks: {
-            label: (c) => {
-              const o = c.raw._o;
-              return `${o.expte} · ${o.contratista || "s/d"}: ${money(o.monto_oficial)} · ${pct(o.ahorro_pct)}`;
-            },
+            label: (c) => `${num(c.parsed.y)} obras (${pct(m.nConAdj ? c.parsed.y / m.nConAdj * 100 : 0)})`,
           },
         },
       },
       scales: {
-        x: { title: { display: true, text: "Monto oficial (millones de $)", font: { size: 10 } },
-             ticks: { callback: (v) => v + " M", font: { size: 9 } } },
-        y: { title: { display: true, text: "Ahorro (%)", font: { size: 10 } },
-             ticks: { callback: (v) => v + " %", font: { size: 9 } } },
+        x: { ticks: { font: { size: 11 }, color: "#475569" }, grid: { display: false } },
+        y: { beginAtZero: true, ticks: { precision: 0 }, grid: { color: "#EEF1F6" } },
+      },
+    },
+  });
+
+  /* --------------------------- 3b. Ranking de empresas con mejor ahorro */
+  const ranking = m.rankingAhorro;
+  const filasRank = ranking.slice(0, 12).map((r, i) => [
+    `<strong>${i + 1}</strong>`, esc(corta(r.contratista, 34)), num(r.n),
+    `<strong style="color:#059669">${pct(r.ahorro)}</strong>`, pct(r.ahorroMediano),
+    money(r.ahorroTotal), money(r.adj),
+  ]);
+  const tablaRank = ranking.length
+    ? tabla(["#", "Empresa", "Obras", "Ahorro medio", "Ahorro mediano", "Ahorro acumulado", "Monto adjudicado"],
+      filasRank, "t-datos", { 2: "num", 3: "num", 4: "num", 5: "num", 6: "num" })
+    : `<p class="vacio">No hay empresas con ${m.minObrasRanking} o más obras comparables.</p>`;
+
+  addChart("chRank", {
+    type: "bar",
+    data: {
+      labels: ranking.slice(0, 10).map((r) => corta(r.contratista, 24)),
+      datasets: [{
+        data: ranking.slice(0, 10).map((r) => r.ahorro),
+        backgroundColor: ranking.slice(0, 10).map((_, i) => PALETA[i % PALETA.length]),
+        borderRadius: 6,
+      }],
+    },
+    options: {
+      indexAxis: "y",
+      plugins: {
+        legend: { display: false },
+        tooltip: { callbacks: { label: (c) => pct(c.parsed.x) } },
+      },
+      scales: {
+        x: { beginAtZero: true, ticks: { callback: (v) => pct(v, 0), font: { size: 10 } }, grid: { color: "#EEF1F6" } },
+        y: { ticks: { font: { size: 11 } }, grid: { display: false } },
       },
     },
   });
@@ -236,14 +349,9 @@ export function buildInforme(rows, meta, titulo, opciones = {}) {
   });
 
   const tipos = Object.entries(m.porTipo).sort((a, b) => b[1].n - a[1].n);
-  addChart("chTipo", {
-    type: "doughnut",
-    data: {
-      labels: tipos.map(([k]) => k),
-      datasets: [{ data: tipos.map(([, v]) => v.n), backgroundColor: tipos.map(([k]) => COLOR_TIPO[k] || "#adb5bd"), borderWidth: 2, borderColor: "#fff" }],
-    },
-    options: { cutout: "58%", plugins: { legend: { position: "right", labels: { boxWidth: 12, font: { size: 12 } } } } },
-  });
+  addChart("chTipo", donaConValores(
+    tipos.map(([k]) => k), tipos.map(([, v]) => v.n),
+    tipos.map(([k]) => COLOR_TIPO[k] || "#94a3b8"), m.n));
 
   const tramos = [["≤ 30 d", 30], ["31-60 d", 60], ["61-90 d", 90], ["91-180 d", 180], [">180 d", Infinity]];
   let acum = 0;
@@ -323,7 +431,7 @@ export function buildInforme(rows, meta, titulo, opciones = {}) {
 
   <h2 class="sec">1 · Distribución por distrito</h2>
   <div class="grid g2">
-    ${card("% de obras por distrito", `<div class="chart-box"><canvas id="chDist"></canvas></div>`,
+    ${card("% de obras por distrito", `<div class="chart-box alto"><canvas id="chDist"></canvas></div>`,
     "Participación de cada distrito sobre el total de sub-obras del listado.")}
     ${card("Monto oficial por distrito", `<div class="chart-box"><canvas id="chDistMonto"></canvas></div>`,
     "Importe licitado acumulado en cada distrito.")}
@@ -332,7 +440,7 @@ export function buildInforme(rows, meta, titulo, opciones = {}) {
 
   <h2 class="sec">2 · Estado de las obras</h2>
   <div class="grid g2">
-    ${card("% de obras por estado", `<div class="chart-box"><canvas id="chEstado"></canvas></div>`,
+    ${card("% de obras por estado", `<div class="chart-box alto"><canvas id="chEstado"></canvas></div>`,
     "Situación actual de cada sub-obra según la columna «Estado».")}
     ${card("Avance de gestión", `<div class="grid g2" style="gap:12px">
         ${kpi("Finalizadas", num(m.nFinalizadas), pct(m.nFinalizadas / m.n * 100) + " del total", "#198754")}
@@ -354,17 +462,18 @@ export function buildInforme(rows, meta, titulo, opciones = {}) {
     ${card("Ahorro medio por distrito", `<div class="chart-box"><canvas id="chAhorroDist"></canvas></div>`,
     "Promedio de (oficial − adjudicado) / oficial, sólo obras con adjudicación.")}
   </div>
-  <div class="grid g2">
-    ${card("Distribución del ahorro", `<div class="grid g3" style="gap:10px">
-        ${kpi("Adjudicadas por debajo", num(m.nBajo), "ahorro positivo", "#198754")}
-        ${kpi("Adjudicadas por encima", num(m.nSobre), "desvío negativo", "#dc3545")}
-        ${kpi("Sin diferencia", num(m.nIgual), "igual al oficial", "#6b7280")}
-      </div><div class="sep"></div>
-      <p class="card-sub">Dispersión de cada obra: eje X = monto oficial, eje Y = % de ahorro.</p>
-      <div class="chart-box"><canvas id="chDisp"></canvas></div>`)}
-    ${card("Mayores desvíos", tablaDesv,
+  ${card("Cómo se reparte el ahorro entre las obras", `<div class="grid g3" style="gap:10px">
+      ${kpi("Adjudicadas por debajo", num(m.nBajo), "ahorro positivo", "#059669")}
+      ${kpi("Adjudicadas por encima", num(m.nSobre), "desvío negativo", "#dc2626")}
+      ${kpi("Sin diferencia", num(m.nIgual), "igual al oficial", "#6b7280")}
+    </div><div class="sep"></div>
+    <div class="chart-box"><canvas id="chTramos"></canvas></div>`,
+  `Cada barra cuenta cuántas obras lograron ese nivel de ahorro sobre el monto oficial (${m.nConAdj} obras comparables).`)}
+  ${card("Ranking de empresas con mejor ahorro", `<div class="chart-box" style="height:300px"><canvas id="chRank"></canvas></div>
+    <div class="sep"></div>${tablaRank}`,
+  `Empresas con ${m.minObrasRanking} o más obras comparables, ordenadas por ahorro promedio respecto del precio oficial.`)}
+  ${card("Mayores desvíos", tablaDesv,
     "Ocho obras con mayor diferencia porcentual (negativa = se adjudicó por encima del oficial).")}
-  </div>
 
   <h2 class="sec">4 · Contratistas</h2>
   <div class="grid g2">
@@ -377,8 +486,8 @@ export function buildInforme(rows, meta, titulo, opciones = {}) {
   ${card("Obras cargadas por mes", `<div class="chart-box"><canvas id="chMes"></canvas></div>`,
     "Según la fecha de carga del expediente.")}
   <div class="grid g2">
-    ${card("Tipo de intervención", `<div class="chart-box"><canvas id="chTipo"></canvas></div>`,
-    `Obra particular vs. mantenimiento (MMTO). Mantenimiento: ${money(m.ofMmto)} oficiales.`)}
+    ${card("Tipo de intervención", `<div class="chart-box alto"><canvas id="chTipo"></canvas></div>`,
+    `Obras mandatorias vs. mantenimiento (MMTO). Mantenimiento: ${money(m.ofMmto)} oficiales.`)}
     ${card("Plazos de ejecución", `<div class="grid g3" style="gap:10px">
         ${kpi("Plazo medio", m.plazoMedio ? Math.round(m.plazoMedio) + " d" : "—", "inicio → fin", "#17a2b8")}
         ${kpi("Mediana", m.plazoMediano ? Math.round(m.plazoMediano) + " d" : "—", "valor central", "#6f42c1")}
@@ -429,6 +538,9 @@ function conGraficos(html, charts) {
   // Las opciones de los gráficos se serializan con sus funciones, pero esas
   // funciones llaman a los formateadores del módulo: hay que redefinirlos en
   // el ámbito del informe generado.
+  const pluginDonas = `${jsify(PLUGIN_VALORES)}`;
+  const pluginBarras = `${jsify(PLUGIN_BARRAS)}`;
+
   const previos = `const money = ${jsify(money)};
 const mm = ${jsify(mm)};
 const pct = ${jsify(pct)};
@@ -444,9 +556,20 @@ const corta = ${jsify(corta)};`;
   Chart.defaults.font.size = 11;
   Chart.defaults.maintainAspectRatio = false;
   Chart.defaults.color = '#475569';
+  const DONAS = ['chDist', 'chEstado', 'chTipo'];
   CHARTS.forEach(function(pair){
     const el = document.getElementById(pair[0]);
-    if (el) { try { new Chart(el, pair[1]); } catch (e) { console.warn('gráfico', pair[0], e); } }
+    if (!el) return;
+    try {
+      const cfg = pair[1];
+      const esDona = cfg.type === 'doughnut';
+      if (esDona) {
+        cfg.plugins = [(${pluginDonas})()];
+      } else if (cfg.type === 'bar' && cfg.options && cfg.options.indexAxis !== 'y') {
+        cfg.plugins = [(${pluginBarras})()];
+      }
+      new Chart(el, cfg);
+    } catch (e) { console.warn('gráfico', pair[0], e); }
   });
 })();
 </script>
@@ -476,6 +599,7 @@ header.hero{background:linear-gradient(135deg,#0b2a5b 0%,#0d6efd 55%,#20c997 130
 .card h3{margin:0 0 2px;font-size:15.5px;letter-spacing:-.2px}
 .card-sub{margin:0 0 12px;color:var(--muted);font-size:12.5px}
 .chart-box{position:relative;height:260px}
+.chart-box.alto{height:320px}
 .chart-box canvas{width:100%!important;height:100%!important;display:block}
 .tabla-wrap{overflow:auto;max-height:560px;border:1px solid var(--line);border-radius:12px}
 table{border-collapse:collapse;width:100%;font-size:12.5px;background:#fff}

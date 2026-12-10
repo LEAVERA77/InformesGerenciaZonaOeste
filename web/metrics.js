@@ -11,14 +11,14 @@ export const ETIQUETA_ESTADO = {
 };
 
 export const COLOR_ESTADO = {
-  "FINALIZADA": "#198754",
-  "EN EJECUCION": "#0d6efd",
-  "DEVUELTO": "#fd7e14",
-  "SIN ADJUDICAR": "#dc3545",
-  "ADJUDICADA": "#6f42c1",
+  "FINALIZADA": "#059669",
+  "EN EJECUCION": "#1d4ed8",
+  "DEVUELTO": "#c2410c",
+  "SIN ADJUDICAR": "#b91c1c",
+  "ADJUDICADA": "#6d28d9",
 };
 
-export const COLOR_TIPO = { "Obra particular": "#0d6efd", "Mantenimiento": "#20c997" };
+export const COLOR_TIPO = { "Obra mandatoria": "#1d4ed8", "Mantenimiento": "#059669" };
 
 export const PALETA = ["#1d4ed8", "#059669", "#c2410c", "#6d28d9", "#b91c1c",
   "#a16207", "#0e7490", "#be185d", "#4338ca", "#166534", "#6b7280", "#111827"];
@@ -136,6 +136,41 @@ export function metrics(rows) {
     t.adj += r.monto_adjudicado || 0;
   }
 
+  // Ranking de empresas por ahorro: se consideran sólo las que tienen al menos
+  // MIN_OBRAS_RANKING obras comparables, para no premiar un caso aislado.
+  const MIN_OBRAS_RANKING = 3;
+  const rankingAhorro = Object.entries(porContratista)
+    .filter(([, v]) => v.n >= MIN_OBRAS_RANKING && v.ahorros.length >= MIN_OBRAS_RANKING)
+    .map(([k, v]) => ({
+      contratista: k,
+      n: v.n,
+      of: v.of,
+      adj: v.adj,
+      ahorro: mean(v.ahorros),
+      ahorroMediano: median(v.ahorros),
+      ahorroTotal: v.of - v.adj,
+    }))
+    .sort((a, b) => b.ahorro - a.ahorro);
+
+  // Distribución del ahorro en tramos (reemplaza al gráfico de dispersión).
+  const TRAMOS_AHORRO = [
+    ["Sin diferencia", null, 0, 0, "#94a3b8"],
+    ["Hasta 10 %", 0, 10, "#10b981"],
+    ["10 % a 25 %", 10, 25, "#059669"],
+    ["25 % a 50 %", 25, 50, "#0f766e"],
+    ["Más de 50 %", 50, Infinity, "#0e7490"],
+    ["Sobre el oficial", -Infinity, 0, "#dc2626"],
+  ];
+  const tramosAhorro = TRAMOS_AHORRO.map(([etiqueta, desde, hasta, color]) => {
+    const n = conAmbos.filter((r) => {
+      const a = (r.monto_oficial - r.monto_adjudicado) / r.monto_oficial * 100;
+      if (desde === null) return a === 0;
+      if (desde === -Infinity) return a < 0;
+      return a > desde && a <= hasta;
+    }).length;
+    return { etiqueta, n, color, desde, hasta };
+  });
+
   const plazos = rows.filter((r) => r.plazo_dias && r.plazo_dias > 0).map((r) => r.plazo_dias);
   const mmto = rows.filter((r) => r.tipo === "Mantenimiento");
 
@@ -152,6 +187,7 @@ export function metrics(rows) {
     nSobre: ahorros.filter((a) => a < 0).length,
     nIgual: ahorros.filter((a) => a === 0).length,
     porDistrito, porEstado, porContratista, porMes, porTipo,
+    rankingAhorro, tramosAhorro, minObrasRanking: MIN_OBRAS_RANKING,
     plazos,
     plazoMedio: mean(plazos),
     plazoMediano: median(plazos),

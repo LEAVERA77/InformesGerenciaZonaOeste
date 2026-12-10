@@ -318,7 +318,7 @@ function buildRecord(r) {
     fecha_carga: span.fecha_carga || null,
     distrito: (txt("distrito") || span._distrito || "").replace(/\s+/g, " ").replace(/^[-\s]+|[-\s]+$/g, ""),
     codigo,
-    tipo: codigo.startsWith("MM") ? "Mantenimiento" : "Obra particular",
+    tipo: codigo.startsWith("MM") ? "Mantenimiento" : "Obra mandatoria",
     estado: txt("estado").replace(/\s+/g, " ").replace(/^[-\s]+|[-\s]+$/g, ""),
     solicitado_por: txt("solicitado"),
     direccion: txt("direccion"),

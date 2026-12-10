@@ -73,6 +73,10 @@
   .pill{background:rgba(47,123,255,.14);border:1px solid #2b4677;border-radius:99px;padding:3px 11px;font-size:13px}
   .archivo{color:var(--muted);font-size:12.5px;margin:6px 0 18px;word-break:break-word}
   .acciones{display:flex;flex-wrap:wrap;gap:10px}
+  .opcion{display:flex;gap:10px;align-items:flex-start;margin-top:16px;padding:12px 14px;border:1px solid var(--line);
+    border-radius:12px;background:rgba(255,255,255,.03);font-size:14px;cursor:pointer}
+  .opcion input{margin-top:2px;width:16px;height:16px;accent-color:var(--brand);cursor:pointer}
+  .opcion small{display:block;color:var(--muted);font-size:12.5px}
   .demo-linea{margin:18px 0 0;font-size:13.5px;color:var(--muted);display:flex;align-items:center;gap:10px;flex-wrap:wrap}
   .demo-linea .btn{padding:8px 13px;font-size:13px}
   .spin{width:15px;height:15px;border-radius:50%;border:2px solid rgba(255,255,255,.35);border-top-color:#fff;display:inline-block;animation:g .7s linear infinite}
@@ -132,6 +136,11 @@
         <button class="btn btn-sec" id="btn-html">Ver informe web</button>
         <button class="btn btn-ghost" id="btn-bajar-html">Descargar HTML</button>
       </div>
+      <label class="opcion" for="con-anexo">
+        <input type="checkbox" id="con-anexo" checked>
+        <span>Incluir el anexo con el detalle completo de las obras
+          <small>(desmarcalo si querés un informe más corto, sin el listado de todas las sub-obras)</small></span>
+      </label>
     </div>
   </section>
 

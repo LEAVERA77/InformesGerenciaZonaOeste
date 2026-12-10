@@ -67,7 +67,7 @@ def slug(s: str) -> str:
     return s or "listado"
 
 
-def procesar(pdf_path: Path, titulo: str | None = None) -> dict:
+def procesar(pdf_path: Path, titulo: str | None = None, anexo: bool = True) -> dict:
     """Extrae el PDF y genera el informe. Devuelve un resumen para la UI."""
     try:
         records, meta = parse_pdf.parse(str(pdf_path))
@@ -97,7 +97,7 @@ def procesar(pdf_path: Path, titulo: str | None = None) -> dict:
     # Si falla, el informe HTML sigue disponible.
     docx_ok = True
     try:
-        buf = exportar_docx.generar(records, meta)
+        buf = exportar_docx.generar(records, meta, anexo=anexo)
         LAST_DOCX.write_bytes(buf.getvalue())
     except Exception:  # noqa: BLE001
         docx_ok = False
@@ -106,6 +106,7 @@ def procesar(pdf_path: Path, titulo: str | None = None) -> dict:
     m = generar_informe.metrics(records)
     resumen = {
         "archivo": pdf_path.name,
+        "anexo": anexo,
         "informe": nombre,
         "docx": LAST_DOCX.name if docx_ok else None,
         "anio": exportar_docx.detectar_anio(records, meta),
@@ -160,7 +161,8 @@ def generar():
     tmp = Path(tempfile.mkdtemp(prefix="obras_")) / (slug(Path(f.filename).stem) + ".pdf")
     f.save(tmp)
     try:
-        resumen = procesar(tmp, titulo=request.form.get("titulo") or None)
+        anexo = (request.form.get("anexo") or "1") not in ("0", "false", "no", "")
+        resumen = procesar(tmp, titulo=request.form.get("titulo") or None, anexo=anexo)
     except Exception as exc:  # noqa: BLE001
         app.logger.error("Error procesando %s\n%s", f.filename, traceback.format_exc())
         return jsonify(error=str(exc) or "Error inesperado al procesar el PDF."), 500
@@ -205,7 +207,8 @@ def descargar(tipo: str):
                 return "Todavía no se generó ningún informe.", 404
             import json as _json
             data = _json.loads(p.read_text(encoding="utf-8"))
-            buf = exportar_docx.generar(data["obras"], data.get("meta", {}))
+            anexo = request.args.get("anexo", "1") not in ("0", "false", "no", "")
+            buf = exportar_docx.generar(data["obras"], data.get("meta", {}), anexo=anexo)
             LAST_DOCX.write_bytes(buf.getvalue())
         return send_file(
             LAST_DOCX,

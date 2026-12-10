@@ -103,24 +103,51 @@ def _guardar(fig) -> io.BytesIO:
 # ---------------------------------------------------------------------------
 # Gráficos
 # ---------------------------------------------------------------------------
-def graf_dona(items: list[tuple[str, float, str]], centro: str, sub: str,
-              ancho: float = 7.4, leyenda: bool = True) -> io.BytesIO:
+def graf_dona(items: list[tuple[str, float, str]], centro: str = "", sub: str = "",
+              ancho: float = 7.4, leyenda: bool = True, alto: float | None = None) -> io.BytesIO:
+    """Dona con el porcentaje y el valor dentro de cada porción.
+
+    El lienzo es cuadrado (ancho × alto proporcional) para que la figura quede
+    siempre encuadrada en la página, sin franjas vacías arriba ni abajo.
+    """
     items = [i for i in items if i[1] > 0]
-    fig, ax = plt.subplots(figsize=(ancho, ancho * 0.40))
+    alto = alto if alto is not None else ancho * 0.78
+    fig, ax = plt.subplots(figsize=(ancho, alto))
     vals = [v for _, v, _ in items]
     cols = [c for _, _, c in items]
-    wedges, _ = ax.pie(vals, colors=cols, startangle=90, counterclock=False,
-                       wedgeprops=dict(width=0.42, edgecolor="white", linewidth=1.4))
     total = sum(vals) or 1
-    ax.text(0, 0.08, centro, ha="center", va="center", fontsize=20, fontweight="bold",
-            color="#1C2333")
-    ax.text(0, -0.16, sub, ha="center", va="center", fontsize=9, color="#6B7280")
+
+    wedges, _ = ax.pie(
+        vals, colors=cols, startangle=90, counterclock=False,
+        wedgeprops=dict(width=0.44, edgecolor="white", linewidth=1.4))
+
+    # Valor y porcentaje dentro de cada porción (afuera si la porción es chica).
+    import math
+    for i, w in enumerate(wedges):
+        sh = vals[i] / total * 100
+        ang = math.radians((w.theta1 + w.theta2) / 2)
+        if sh >= 8:
+            rx, ry = 0.78 * math.cos(ang), 0.78 * math.sin(ang)
+            ax.text(rx, ry + 0.055, f"{vals[i]:.0f}".replace(".", ","), ha="center",
+                    va="center", fontsize=10, fontweight="bold", color="white")
+            ax.text(rx, ry - 0.075, f"{sh:.1f} %".replace(".", ","), ha="center",
+                    va="center", fontsize=7.5, color="white")
+        else:
+            rx, ry = 1.16 * math.cos(ang), 1.16 * math.sin(ang)
+            ax.text(rx, ry, f"{vals[i]:.0f} · {sh:.1f} %".replace(".", ","), ha="center",
+                    va="center", fontsize=7.5, color="#475569")
+
+    if centro:
+        ax.text(0, 0.06, centro, ha="center", va="center", fontsize=17, fontweight="bold",
+                color="#1C2333")
+    if sub:
+        ax.text(0, -0.14, sub, ha="center", va="center", fontsize=8, color="#6B7280")
     if leyenda:
         ax.legend(wedges,
-                  [f"{lab}  ·  {v:.0f} ({v / total * 100:.1f} %)".replace(".", ",")
-                   for lab, v, _ in items],
-                  loc="center left", bbox_to_anchor=(1.0, 0.5), frameon=False, fontsize=10)
+                  [f"{lab}  ·  {v:.0f}".replace(".", ",") for lab, v, _ in items],
+                  loc="center left", bbox_to_anchor=(1.0, 0.5), frameon=False, fontsize=9)
     ax.set_aspect("equal")
+    fig.tight_layout(pad=0.3)
     return _guardar(fig)
 
 
@@ -198,28 +225,6 @@ def graf_comparacion(oficial: float, adjudicado: float, ancho: float = 7.0) -> i
         ax.text(v, b.get_y() + b.get_height() / 2, "  $" + mm(v), va="center",
                 fontsize=10, fontweight="bold", color="#1C2333")
     ax.set_xlim(0, max(vals) * 1.22)
-    return _guardar(fig)
-
-
-def graf_dispersion(rows: Iterable[dict], ancho: float = 7.2) -> io.BytesIO:
-    pts = [r for r in rows if r.get("monto_oficial") and r.get("ahorro_pct") is not None]
-    if not pts:
-        return _vacio()
-    fig, ax = plt.subplots(figsize=(ancho, 3.2))
-    for estado, color in COLOR_ESTADO.items():
-        xs = [p["monto_oficial"] / 1e6 for p in pts if p["estado"] == estado]
-        ys = [p["ahorro_pct"] for p in pts if p["estado"] == estado]
-        if xs:
-            ax.scatter(xs, ys, s=22, color=color, alpha=.75, edgecolor="white",
-                       linewidth=.5, label=ETIQUETA_ESTADO.get(estado, estado), zorder=3)
-    ax.axhline(0, color="#B9C3D3", linestyle="--", linewidth=.9)
-    ax.set_xlabel("Monto oficial (millones de $)")
-    ax.set_ylabel("Ahorro (%)")
-    ax.grid(True, color="#EEF1F6", zorder=0)
-    ax.set_axisbelow(True)
-    for sp in ("top", "right"):
-        ax.spines[sp].set_visible(False)
-    ax.legend(frameon=False, fontsize=9.5, loc="upper left", ncol=2)
     return _guardar(fig)
 
 
@@ -549,6 +554,40 @@ def detectar_anio(rows: list[dict], meta: dict, forzado: str | None = None) -> s
     return m.group(1) if m else str(datetime.now().year)
 
 
+def caratula(doc, m: dict, anio: str, meta: dict, titulo: str = "Informe de obras") -> None:
+    """Primera página: ENERSA - Gerencia Zona Oeste - Informe (tipo de informe).
+
+    Se usa espaciado real (space_before) y no párrafos vacíos, porque la
+    limpieza final del documento elimina los párrafos en blanco.
+    """
+    def linea(texto: str, size: float, *, bold: bool = False, color=None,
+              antes: float = 0, despues: float = 0, espaciado: float = 26.0) -> None:
+        p = doc.add_paragraph()
+        p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        p.paragraph_format.space_before = Pt(antes)
+        p.paragraph_format.space_after = Pt(despues)
+        p.paragraph_format.line_spacing = Pt(espaciado)
+        r = p.add_run(texto)
+        r.font.size = Pt(size)
+        r.font.bold = bold
+        r.font.name = FUENTE
+        r.font.color.rgb = color or RGBColor(0x1C, 0x23, 0x33)
+
+    # Los espacios grandes se aplican de a poco: `limpiar()` recorta los
+    # párrafos vacíos, así que el aire se reparte entre varios párrafos.
+    linea("ENERSA", 34, bold=True, color=AZUL, antes=120)
+    linea("Gerencia Zona Oeste", 22, bold=True, color=RGBColor(0x0D, 0x6E, 0xFD), despues=16)
+    linea(titulo.upper(), 24, bold=True, antes=24)
+    linea(f"Ejercicio {anio}", 14, color=GRIS_TXT, antes=6, despues=0)
+    linea("Distritos, estados, montos oficiales y adjudicados, contratistas y plazos",
+          10.5, color=GRIS_TXT, antes=120)
+    linea(f"{m['n']} sub-obras · {m['n_expedientes']} expedientes",
+          11, bold=True, color=AZUL, antes=8)
+    linea(f"Fuente: {meta.get('archivo', 'listado de obras')}",
+          8.5, color=GRIS_TXT, antes=110)
+    linea(f"Generado el {datetime.now():%d/%m/%Y}", 8.5, color=GRIS_TXT, antes=4)
+
+
 def portada(doc, m: dict, anio: str, meta: dict) -> None:
     for _ in range(2):
         doc.add_paragraph()
@@ -636,11 +675,11 @@ def portada(doc, m: dict, anio: str, meta: dict) -> None:
 def _portada_grafico(m: dict) -> io.BytesIO:
     dist = sorted(m["por_distrito"].items(), key=lambda kv: -kv[1]["n"])
     items = [(k, v["n"], PALETA[i % len(PALETA)]) for i, (k, v) in enumerate(dist)]
-    return graf_dona(items, str(m["n"]), "sub-obras", ancho=6.2, leyenda=False)
+    return graf_dona(items, str(m["n"]), "sub-obras", ancho=6.4, alto=5.0, leyenda=False)
 
 
 def construir(rows: list[dict], meta: dict, anio: str | None = None,
-              titulo: str | None = None) -> Document:
+              titulo: str | None = None, anexo: bool = True) -> Document:
     mmatplotlib_setup()
     m = G.metrics(rows)
     anio = detectar_anio(rows, meta, anio)
@@ -658,8 +697,10 @@ def construir(rows: list[dict], meta: dict, anio: str | None = None,
     configurar_seccion(doc.sections[0], encabezado, pie_izq)
 
     # ------------------------------------------------------------------
-    # Portada
+    # Carátula + portada de indicadores
     # ------------------------------------------------------------------
+    caratula(doc, m, anio, meta, titulo or "Informe de obras")
+    salto(doc)
     portada(doc, m, anio, meta)
     salto(doc)
 
@@ -720,7 +761,7 @@ def construir(rows: list[dict], meta: dict, anio: str | None = None,
     # ------------------------------------------------------------------
     titulo_seccion(doc, "2", "Obras por distrito")
     items = [(k, v["n"], PALETA[i % len(PALETA)]) for i, (k, v) in enumerate(dist)]
-    imagen(doc, graf_dona(items, str(m["n"]), "obras"), 16.0)
+    imagen(doc, graf_dona(items, str(m["n"]), "obras", ancho=8.0), 12.5)
     nota(doc, "Figura 1. Participación de cada distrito sobre el total de sub-obras.")
 
     subtitulo(doc, "Detalle por distrito")
@@ -757,7 +798,7 @@ def construir(rows: list[dict], meta: dict, anio: str | None = None,
     items = [(ETIQUETA_ESTADO.get(k, k), v["n"], COLOR_ESTADO.get(k, PALETA[i % len(PALETA)]))
              for i, (k, v) in enumerate(est)]
     imagen(doc, graf_dona(items, pct(m["n_finalizadas"] / m["n"] * 100 if m["n"] else 0, 0),
-                          "finalizadas"), 16.0)
+                          "finalizadas", ancho=8.0), 12.5)
     nota(doc, "Figura 3. Distribución de las sub-obras según el estado informado.")
 
     filas = [[ETIQUETA_ESTADO.get(k, k), str(v["n"]),
@@ -821,6 +862,51 @@ def construir(rows: list[dict], meta: dict, anio: str | None = None,
         ""), 17.0)
     nota(doc, "Figura 5. Promedio de (oficial − adjudicado) / oficial por distrito.")
 
+    # Cómo se reparte el ahorro (reemplaza al gráfico de dispersión)
+    subtitulo(doc, "Cómo se reparte el ahorro entre las obras")
+    p = doc.add_paragraph()
+    r = p.add_run(
+        f"De las {m['n_con_adj']} obras comparables, {m['n_bajo']} se adjudicaron por debajo "
+        f"del presupuesto oficial, {m['n_sobre']} por encima y {m['n_igual']} sin diferencia. "
+        f"El gráfico agrupa las obras según el porcentaje de ahorro obtenido.")
+    r.font.size = Pt(9.5)
+    r.font.name = FUENTE
+    imagen(doc, graf_barras_v(
+        [(t["etiqueta"], t["n"], t["color"]) for t in m["tramos_ahorro"]]), 16.0)
+    nota(doc, "Figura 6. Cantidad de obras según el porcentaje de ahorro sobre el monto oficial.")
+
+    # Ranking de empresas con mejor ahorro
+    subtitulo(doc, "Ranking de empresas con mejor ahorro")
+    ranking = m["ranking_ahorro"]
+    p = doc.add_paragraph()
+    r = p.add_run(
+        f"Empresas con {m['min_obras_ranking']} o más obras comparables, ordenadas por el "
+        f"ahorro promedio respecto del precio oficial "
+        f"({len(ranking)} empresas calificadas).")
+    r.font.size = Pt(9.5)
+    r.font.name = FUENTE
+    if ranking:
+        tabla_datos(doc, ["#", "Empresa", "Obras", "Ahorro medio", "Ahorro acumulado",
+                          "Monto adjudicado"],
+                    [[str(i + 1), G.corta(r_["contratista"], 30), str(r_["n"]),
+                      pct(r_["ahorro"]), money(r_["ahorro_total"]), money(r_["adj"])]
+                     for i, r_ in enumerate(ranking[:10])],
+                    anchos=[0.9, 6.2, 1.7, 2.8, 3.4, 3.4],
+                    alinear=("right", "left", "right", "right", "right", "right"),
+                    size=8.5, limite_texto=40)
+        nota(doc, "El ahorro acumulado es la suma de (oficial − adjudicado) de las obras "
+                  "de la empresa.")
+        imagen(doc, graf_barras_h(
+            [(r_["contratista"], abs(r_["ahorro"]), PALETA[i % len(PALETA)], pct(r_["ahorro"]))
+             for i, r_ in enumerate(ranking[:10])], "", ancho=7.0), 16.0)
+        nota(doc, "Figura 6b. Ahorro promedio por empresa respecto del precio oficial.")
+    else:
+        p = doc.add_paragraph()
+        r = p.add_run("No hay empresas con suficientes obras comparables para armar el ranking.")
+        r.font.size = Pt(9.5)
+        r.italic = True
+        r.font.name = FUENTE
+
     subtitulo(doc, "Mayores desvíos (negativo = adjudicado por encima del oficial)")
     desvios = sorted([(r, r["ahorro_pct"]) for r in rows
                       if r.get("ahorro_pct") is not None], key=lambda x: x[1])[:10]
@@ -832,10 +918,6 @@ def construir(rows: list[dict], meta: dict, anio: str | None = None,
                 filas, anchos=[1.6, 2.3, 4.6, 2.9, 2.9, 1.7],
                 alinear=("left", "left", "left", "right", "right", "right"),
                 size=7.8, limite_texto=24)
-
-    subtitulo(doc, "Dispersión: monto oficial y porcentaje de ahorro")
-    imagen(doc, graf_dispersion(rows), 17.0)
-    nota(doc, "Figura 6. Cada punto es una obra; el color indica el estado.")
 
     # ------------------------------------------------------------------
     # 5 · Contratistas
@@ -875,8 +957,8 @@ def construir(rows: list[dict], meta: dict, anio: str | None = None,
     tipos = sorted(m["por_tipo"].items(), key=lambda kv: -kv[1]["n"])
     imagen(doc, graf_dona(
         [(k, v["n"], COLOR_TIPO_DOCX.get(k, "#ADB5BD")) for k, v in tipos],
-        str(m["n_mmto"]), "mantenimiento"), 17.0)
-    nota(doc, f"Figura 9. Obra particular vs. mantenimiento (MMTO). "
+        str(m["n_mmto"]), "mantenimiento", ancho=7.4), 11.5)
+    nota(doc, f"Figura 9. Obra mandatoria vs. mantenimiento (MMTO). "
               f"Mantenimiento: {money(m['of_mmto'])} oficiales.")
 
     if m["plazos"]:
@@ -926,8 +1008,10 @@ def construir(rows: list[dict], meta: dict, anio: str | None = None,
         f"montos; las restantes ({m['n'] - m['n_con_adj']}) no tienen adjudicación "
         f"(devueltas o sin adjudicar) y quedan fuera de los porcentajes de ahorro.",
         "Distrito: columna «Distrito» del listado (" + ", ".join(k for k, _ in dist) + ").",
-        "MMTO: las filas con código MMTO corresponden a intervenciones de mantenimiento, "
-        "no a obras de concurso.",
+        "Obras mandatorias: las obras de concurso del listado. MMTO: las filas con código "
+        "MMTO corresponden a intervenciones de mantenimiento, no a obras de concurso.",
+        "Anexo: incluye el detalle completo de las sub-obras en hoja horizontal; "
+        "se puede omitir al generar el informe.",
     ]
     for n in notas:
         p = doc.add_paragraph(style="List Bullet")
@@ -937,8 +1021,10 @@ def construir(rows: list[dict], meta: dict, anio: str | None = None,
         r.font.name = FUENTE
 
     # ------------------------------------------------------------------
-    # Anexo (horizontal): detalle completo
+    # Anexo (horizontal): detalle completo — opcional
     # ------------------------------------------------------------------
+    if not anexo:
+        return doc
     sec = doc.add_section(WD_SECTION.NEW_PAGE)
     configurar_seccion(sec, encabezado, pie_izq, horizontal=True)
     titulo_seccion(doc, "A", "Anexo · detalle completo de obras")
@@ -962,16 +1048,16 @@ def construir(rows: list[dict], meta: dict, anio: str | None = None,
     return doc
 
 
-COLOR_TIPO_DOCX = {"Obra particular": "#0D6EFD", "Mantenimiento": "#20C997"}
+COLOR_TIPO_DOCX = {"Obra mandatoria": "#0D6EFD", "Mantenimiento": "#20C997"}
 
 
 # ---------------------------------------------------------------------------
 # API + CLI
 # ---------------------------------------------------------------------------
 def generar(rows: list[dict], meta: dict, anio: str | None = None,
-            titulo: str | None = None) -> io.BytesIO:
+            titulo: str | None = None, anexo: bool = True) -> io.BytesIO:
     """Devuelve el .docx en memoria."""
-    doc = construir(rows, meta, anio=anio, titulo=titulo)
+    doc = construir(rows, meta, anio=anio, titulo=titulo, anexo=anexo)
     limpiar(doc)
     buf = io.BytesIO()
     doc.save(buf)
@@ -984,13 +1070,15 @@ def main(argv=None) -> int:
     ap.add_argument("-i", "--input", default="datos/obras.json")
     ap.add_argument("-o", "--output", default="informes/informe_zona_oeste.docx")
     ap.add_argument("--anio", default=None, help="año del encabezado (por defecto, el de los datos)")
+    ap.add_argument("--sin-anexo", action="store_true",
+                    help="omite el anexo con el detalle completo de las obras")
     args = ap.parse_args(argv)
 
     with open(args.input, encoding="utf-8") as fh:
         data = json.load(fh)
     rows, meta = data["obras"], data.get("meta", {})
 
-    buf = generar(rows, meta, anio=args.anio)
+    buf = generar(rows, meta, anio=args.anio, anexo=not args.sin_anexo)
     os.makedirs(os.path.dirname(args.output) or ".", exist_ok=True)
     with open(args.output, "wb") as fh:
         fh.write(buf.getvalue())

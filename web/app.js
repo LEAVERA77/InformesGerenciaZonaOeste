@@ -141,9 +141,14 @@ async function descargarDocx() {
   btn.disabled = true;
   btn.innerHTML = `<span class="spin"></span> Generando Word…`;
   try {
-    const { blob, anio } = await buildDocx(estado.obras, estado.meta);
-    bajar(blob, `informe_zona_oeste_${anio}.docx`);
-    avisar("ok", `<strong>Informe Word generado.</strong> Revisá la carpeta de descargas del navegador.`);
+    const conAnexo = $("con-anexo") ? $("con-anexo").checked : true;
+    const { blob, anio } = await buildDocx(estado.obras, estado.meta, {
+      anexo: conAnexo,
+      titulo: "Informe de obras",
+    });
+    bajar(blob, `informe_zona_oeste_${anio}${conAnexo ? "" : "_sin_anexo"}.docx`);
+    avisar("ok", `<strong>Informe Word generado.</strong> Revisá la carpeta de descargas del navegador.` +
+      (conAnexo ? "" : " En esta versión no se incluyó el anexo."));
   } catch (err) {
     console.error(err);
     avisar("error", `<strong>No se pudo generar el Word.</strong><br>${err.message || err}`);

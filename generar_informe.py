@@ -13,7 +13,7 @@ gráficos e indicadores más relevantes:
   · Ahorro por distrito y por contratista
   · Ranking de contratistas por cantidad y por monto
   · Evolución mensual de las obras cargadas
-  · Tipo de intervención (obra particular vs. mantenimiento)
+  · Tipo de intervención (obra mandatoria vs. mantenimiento)
   · Plazos de ejecución (Fecha inicio → Fecha fin)
   · Top obras por monto oficial y obras con mayor desvío
   · Tabla completa de obras con filtros y exportación a CSV
@@ -62,7 +62,7 @@ ETIQUETA_ESTADO = {
     "ADJUDICADA": "Adjudicada",
 }
 
-COLOR_TIPO = {"Obra particular": "#0d6efd", "Mantenimiento": "#20c997"}
+COLOR_TIPO = {"Obra mandatoria": "#0d6efd", "Mantenimiento": "#20c997"}
 
 
 def money(v: float | int | None, dec: int = 0) -> str:
@@ -171,6 +171,44 @@ def metrics(rows: list[dict]) -> dict[str, Any]:
             k["ahorros"].append(
                 (r["monto_oficial"] - r["monto_adjudicado"]) / r["monto_oficial"] * 100)
 
+    # --- ranking de empresas con mejor ahorro ---
+    MIN_OBRAS_RANKING = 3
+    ranking = [
+        {
+            "contratista": k,
+            "n": v["n"],
+            "of": v["of"],
+            "adj": v["adj"],
+            "ahorro": statistics.mean(v["ahorros"]),
+            "ahorro_mediano": statistics.median(v["ahorros"]),
+            "ahorro_total": v["of"] - v["adj"],
+        }
+        for k, v in por_contr.items()
+        if v["n"] >= MIN_OBRAS_RANKING and len(v["ahorros"]) >= MIN_OBRAS_RANKING
+    ]
+    ranking.sort(key=lambda r: -(r["ahorro"] or 0))
+
+    # --- distribución del ahorro en tramos ---
+    TRAMOS = [
+        ("Sin diferencia", None, 0, "#94a3b8"),
+        ("Hasta 10 %", 0, 10, "#10b981"),
+        ("10 % a 25 %", 10, 25, "#059669"),
+        ("25 % a 50 %", 25, 50, "#0f766e"),
+        ("Más de 50 %", 50, float("inf"), "#0e7490"),
+        ("Sobre el oficial", float("-inf"), 0, "#dc2626"),
+    ]
+    valores_ahorro = [(r["monto_oficial"] - r["monto_adjudicado"]) / r["monto_oficial"] * 100
+                      for r in con_ambos]
+    tramos = []
+    for etiqueta, desde, hasta, color in TRAMOS:
+        if desde is None:
+            cuenta = sum(1 for a in valores_ahorro if a == 0)
+        elif desde == float("-inf"):
+            cuenta = sum(1 for a in valores_ahorro if a < 0)
+        else:
+            cuenta = sum(1 for a in valores_ahorro if desde < a <= hasta)
+        tramos.append({"etiqueta": etiqueta, "n": cuenta, "color": color})
+
     # --- meses ---
     por_mes: dict[str, dict] = defaultdict(lambda: {"n": 0, "of": 0.0, "adj": 0.0})
     for r in rows:
@@ -206,6 +244,9 @@ def metrics(rows: list[dict]) -> dict[str, Any]:
         "n_sobre": sum(1 for a in ahorros if a < 0),     # se adjudicó por encima
         "n_igual": sum(1 for a in ahorros if a == 0),
         "ahorros": ahorros,
+        "ranking_ahorro": ranking,
+        "tramos_ahorro": tramos,
+        "min_obras_ranking": MIN_OBRAS_RANKING,
         "por_distrito": por_dist,
         "por_estado": por_estado,
         "por_contratista": por_contr,
@@ -252,6 +293,21 @@ def svg_donut(items: list[tuple[str, float, str]], size: int = 260,
         parts.append(
             f'<path d="{d}" fill="{color}" stroke="#fff" stroke-width="1.5">'
             f'<title>{esc(lab)}: {pct(share(val, tot))}</title></path>')
+        # Valor y porcentaje dentro de la porción (afuera si es muy chica).
+        sh = share(val, tot)
+        am = (a0 + a1) / 2
+        rm = (r + ri) / 2
+        if sh >= 0.09:
+            parts.append(
+                f'<text x="{cx + rm * _cos(am):.1f}" y="{cy + rm * _sin(am) - 4:.1f}" '
+                f'text-anchor="middle" style="font:700 13px system-ui;fill:#fff">{pct(sh, 0 if sh >= 0.1 else 1)}</text>'
+                f'<text x="{cx + rm * _cos(am):.1f}" y="{cy + rm * _sin(am) + 11:.1f}" '
+                f'text-anchor="middle" style="font:600 10px system-ui;fill:#fff">'
+                f'{esc(lab if len(lab) <= 13 else lab[:12] + "…")}</text>')
+        else:
+            parts.append(
+                f'<text x="{cx + (r + 14) * _cos(am):.1f}" y="{cy + (r + 14) * _sin(am) + 3:.1f}" '
+                f'text-anchor="middle" style="font:700 10px system-ui;fill:#475569">{pct(sh, 1)}</text>')
         ang = a1
     centro_html = (
         f'<text x="{cx}" y="{cy - 4}" text-anchor="middle" '
@@ -545,7 +601,37 @@ def build_html(rows: list[dict], meta: dict, titulo: str) -> str:
                          "Desvío"], filas_sobre, "t-datos",
                         {3: "num", 4: "num", 5: "num"})
 
-    scatter = svg_scatter(rows)
+    # Distribución del ahorro en tramos (reemplaza a la dispersión)
+    tramos = m["tramos_ahorro"]
+    max_tramo = max([t["n"] for t in tramos] or [1]) or 1
+    barras_tramos = []
+    for i, t in enumerate(tramos):
+        alto_barra = (t["n"] / max_tramo) * 100 if max_tramo else 0
+        barras_tramos.append(
+            f'<g><rect x="{12 + i * 16:.1f}%" y="{110 - alto_barra:.1f}" width="9%" '
+            f'height="{alto_barra:.1f}" fill="{t["color"]}" rx="4"/>'
+            f'<text x="{16.5 + i * 16:.1f}%" y="{104 - alto_barra:.1f}" text-anchor="middle" '
+            f'style="font:700 12px system-ui;fill:#1c2333">{t["n"]}</text>'
+            f'<text x="{16.5 + i * 16:.1f}%" y="124" text-anchor="middle" '
+            f'style="font:500 9px system-ui;fill:#64748b">{esc(t["etiqueta"])}</text></g>')
+    svg_tramos = ('<svg viewBox="0 0 620 136" class="chart" role="img" preserveAspectRatio="none">'
+                  + "".join(barras_tramos) + "</svg>")
+
+    # Ranking de empresas con mejor ahorro
+    ranking = m["ranking_ahorro"]
+    filas_rank = [[
+        f"<strong>{i + 1}</strong>", esc(corta(r["contratista"], 34)), str(r["n"]),
+        f'<strong style="color:#059669">{pct(r["ahorro"])}</strong>',
+        pct(r["ahorro_mediano"]), money(r["ahorro_total"]), money(r["adj"]),
+    ] for i, r in enumerate(ranking[:12])]
+    tabla_rank = (tabla(["#", "Empresa", "Obras", "Ahorro medio", "Ahorro mediano",
+                         "Ahorro acumulado", "Monto adjudicado"], filas_rank, "t-datos",
+                        {2: "num", 3: "num", 4: "num", 5: "num", 6: "num"})
+                  if ranking else f'<p class="vacio">No hay empresas con {m["min_obras_ranking"]} '
+                  f'o más obras comparables.</p>')
+    barras_rank = (svg_barras([(r["contratista"], abs(r["ahorro"]), PALETTE[i % len(PALETTE)],
+                                pct(r["ahorro"])) for i, r in enumerate(ranking[:10])],
+                              ancho=600, nchars=22) if ranking else "")
 
     # ---------------- 4. Contratistas ----------------
     por_monto = sorted(m["por_contratista"].items(), key=lambda kv: -kv[1]["adj"])[:10]
@@ -854,20 +940,22 @@ def build_html(rows: list[dict], meta: dict, titulo: str) -> str:
           barras_dist_ahorro,
           "Promedio de (oficial − adjudicado) / oficial, sólo obras con adjudicación.")}
   </div>
-  <div class="grid g2">
-    {card("Distribución del ahorro",
-          f'<div class="grid g3" style="gap:10px">'
-          f'{kpi("Adjudicadas por debajo", str(m["n_bajo"]), "ahorro positivo", "#198754")}'
-          f'{kpi("Adjudicadas por encima", str(m["n_sobre"]), "desvío negativo", "#dc3545")}'
-          f'{kpi("Sin diferencia", str(m["n_igual"]), "igual al oficial", "#6b7280")}'
-          f'</div>'
-          f'<div class="sep"></div>'
-          f'<p class="card-sub">Dispersión de cada obra: eje X = monto oficial, eje Y = % de ahorro.</p>'
-          f'{scatter}',
-          "")}
-    {card("Mayores desvíos", tabla_sobre,
-          "Ocho obras con mayor diferencia porcentual (negativa = se adjudicó por encima del oficial).")}
-  </div>
+  {card("Cómo se reparte el ahorro entre las obras",
+        f'<div class="grid g3" style="gap:10px">'
+        f'{kpi("Adjudicadas por debajo", str(m["n_bajo"]), "ahorro positivo", "#059669")}'
+        f'{kpi("Adjudicadas por encima", str(m["n_sobre"]), "desvío negativo", "#dc2626")}'
+        f'{kpi("Sin diferencia", str(m["n_igual"]), "igual al oficial", "#6b7280")}'
+        f'</div>'
+        f'<div class="sep"></div>'
+        f'{svg_tramos}',
+        f"Cada barra cuenta cuántas obras lograron ese nivel de ahorro sobre el monto oficial "
+        f"({m['n_con_adj']} obras comparables).")}
+  {card("Ranking de empresas con mejor ahorro",
+        f'{barras_rank}<div class="sep"></div>{tabla_rank}',
+        f"Empresas con {m['min_obras_ranking']} o más obras comparables, ordenadas por ahorro "
+        f"promedio respecto del precio oficial.")}
+  {card("Mayores desvíos", tabla_sobre,
+        "Ocho obras con mayor diferencia porcentual (negativa = se adjudicó por encima del oficial).")}
 
   <h2 class="sec">4 · Contratistas</h2>
   <div class="grid g2">
@@ -884,7 +972,7 @@ def build_html(rows: list[dict], meta: dict, titulo: str) -> str:
   <div class="grid g2">
     {card("Tipo de intervención",
           f'<div class="grid g-donut">{donut_tipo}{ley_tipo}</div>',
-          f"Obra particular vs. mantenimiento (MMTO). Mantenimiento: {money(m['of_mmto'])} oficiales.")}
+          f"Obra mandatoria vs. mantenimiento (MMTO). Mantenimiento: {money(m['of_mmto'])} oficiales.")}
     {card("Plazos de ejecución",
           f'<div class="grid g3" style="gap:10px">'
           f'{kpi("Plazo medio", f"{m['plazo_medio']:.0f} d" if m["plazo_medio"] else "—", "inicio → fin", "#17a2b8")}'

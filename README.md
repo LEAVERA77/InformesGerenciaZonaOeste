@@ -11,8 +11,10 @@ del listado en PDF. Hay **dos formas de usarlo**, con el mismo resultado:
 En ambos casos el informe incluye:
 
 - **Informe web (HTML)**: gráficos, tablas, filtros y exportación a CSV.
-- **Informe Word (.docx)**: formato A4, encabezado
-  «ENERSA - Gerencia Zona Oeste (año)» y numeración de página en el pie.
+- **Informe Word (.docx)**: **carátula** «ENERSA - Gerencia Zona Oeste - Informe
+  de obras», hoja A4, encabezado «ENERSA - Gerencia Zona Oeste (año)» y
+  numeración de página en el pie. El **anexo con el detalle completo es
+  opcional**.
 
 ## Versión sin servidor (GitHub Pages)
 
@@ -110,7 +112,7 @@ docker run -p 8000:8000 informes-zow
 o paso por paso:
 
 ```bash
-python3 extractor/parse_pdf.py "datos/origen/Obras Gerencia Zona Oeste 2026.pdf" -o datos
+python3 extractor/parse_pdf.py "datos/origen/Obras_Gerencia_Zona_Oeste_2026.pdf" -o datos
 python3 generar_informe.py -i datos/obras.json -o informes/informe_zona_oeste.html
 python3 exportar_docx.py   -i datos/obras.json -o informes/informe_zona_oeste.docx
 ```
@@ -123,20 +125,25 @@ servidor.
 
 | Sección | Contenido |
 |---|---|
+| Carátula | «ENERSA - Gerencia Zona Oeste - Informe de obras», ejercicio y fuente *(DOCX)* |
 | KPIs | obras, monto oficial, monto adjudicado, ahorro total y medio, plazo medio |
-| 1 · Distritos | **% de obras por distrito** (dona), monto oficial por distrito, tabla detallada |
-| 2 · Estados | **% de obras por estado**, avance de gestión, motivos de devolución, matriz distrito × estado |
-| 3 · Oficial vs. Adjudicado | comparación de montos, **ahorro medio por distrito**, distribución del ahorro, dispersión monto/ahorro, mayores desvíos |
+| 1 · Distritos | **% de obras por distrito** (dona con valor y porcentaje en cada porción), monto oficial por distrito, tabla detallada |
+| 2 · Estados | **% de obras por estado** (con valor y porcentaje en cada porción), avance de gestión, motivos de devolución, matriz distrito × estado |
+| 3 · Oficial vs. Adjudicado | comparación de montos, **ahorro medio por distrito**, **cómo se reparte el ahorro por tramos**, **ranking de empresas con mejor ahorro**, mayores desvíos |
 | 4 · Contratistas | top 10 por monto adjudicado, ranking con participación y ahorro medio |
-| 5 · Evolución | obras cargadas por mes, tipo de intervención (particular / mantenimiento MMTO), plazos de ejecución |
+| 5 · Evolución | obras cargadas por mes, tipo de intervención (**obras mandatorias** / mantenimiento MMTO), plazos de ejecución |
 | 6 · Obras relevantes | top 12 por monto oficial con su ahorro y estado |
 | 7 · Detalle completo | todas las sub-obras, con búsqueda, filtro por distrito/estado y exportación a CSV *(sólo HTML)* |
 | 8 · Notas metodológicas | definiciones y cobertura de cada indicador |
-| Anexo | detalle completo de las obras, en hoja horizontal *(sólo DOCX)* |
+| Anexo | detalle completo de las obras, en hoja horizontal *(sólo DOCX, **opcional**)* |
 
 ### El informe Word (.docx)
 
+- **Carátula** en la primera página: «ENERSA - Gerencia Zona Oeste - Informe de
+  obras», con el ejercicio y la fuente.
 - Hoja **A4** con márgenes de 2 cm; el anexo final va en **A4 horizontal**.
+- **Anexo opcional**: en la página se destilda «Incluir el anexo…»; por consola
+  se usa `--sin-anexo`; en la API, `POST /generar` con `anexo=0`.
 - **Encabezado**: «ENERSA - Gerencia Zona Oeste (año)». El año se toma de la
   fecha de carga de las obras; se puede forzar con `--anio 2027`.
 - **Pie de página**: identificación del informe a la izquierda y

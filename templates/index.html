@@ -69,6 +69,8 @@
   .pastilla{display:inline-block;padding:2px 9px;border-radius:999px;background:#eef5ff;
     color:#0b4ea2;font-size:11px;font-weight:700}
   footer{text-align:center;color:var(--muted);font-size:12px;padding:10px 0 30px}
+  .opcion{display:flex;gap:9px;align-items:center;margin:10px 0 4px;font-size:13.5px;color:#475569;cursor:pointer}
+  .opcion input{width:15px;height:15px;accent-color:#0d6efd;cursor:pointer}
 </style>
 </head>
 <body>
@@ -102,6 +104,10 @@
       <input type="text" id="titulo" placeholder="Título del informe (opcional)">
       <button id="generar" disabled>Generar informe</button>
     </div>
+    <label class="opcion" for="anexo">
+      <input type="checkbox" id="anexo" checked>
+      <span>Incluir el anexo con el detalle completo de las obras en el Word</span>
+    </label>
 
     <div class="barra" id="barra"><i></i></div>
     <div class="estado" id="estado"></div>
@@ -184,6 +190,7 @@
     const fd = new FormData();
     fd.append('pdf', file);
     fd.append('titulo', document.getElementById('titulo').value || '');
+    fd.append('anexo', document.getElementById('anexo').checked ? '1' : '0');
 
     bGen.disabled = true;
     barra.classList.add('on'); barra.firstElementChild.style.width = '15%';

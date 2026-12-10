@@ -303,7 +303,7 @@ def build_record(r: dict[str, Any]) -> dict[str, Any]:
         "fecha_carga": span.get("fecha_carga") or None,
         "distrito": distrito,
         "codigo": codigo,
-        "tipo": "Mantenimiento" if codigo.startswith(("MMTO", "MM")) else "Obra particular",
+        "tipo": "Mantenimiento" if codigo.startswith(("MMTO", "MM")) else "Obra mandatoria",
         "estado": estado,
         "solicitado_por": txt("solicitado"),
         "direccion": txt("direccion"),

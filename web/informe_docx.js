@@ -89,8 +89,17 @@ const grafBarrasH = (items, formador = null, anchoCm = ANCHO_V) => {
   }, px, alto);
 };
 
-const grafDona = (items, centro, sub, leyenda = true, anchoCm = ANCHO_V) => {
-  const px = Math.round(anchoCm / 2.54 * 96);
+/**
+ * Dona con el valor y el porcentaje dentro-o-junto a cada porción.
+ * Se dibuja en un lienzo cuadrado (estable en Word) y con la leyenda a la
+ * derecha; así queda siempre encuadrada sin importar cuántas categorías haya.
+ */
+const grafDona = (items, opciones = {}) => {
+  const {
+    leyenda = true, anchoCm = 12.0, formador = (i, total) => num(i.value),
+    detalle = null, total = items.reduce((a, i) => a + i.value, 0),
+  } = opciones;
+  const alto = Math.round((anchoCm / 2.54 * 96) * 0.78);
   return chartPNG({
     type: "doughnut",
     data: {
@@ -102,10 +111,63 @@ const grafDona = (items, centro, sub, leyenda = true, anchoCm = ANCHO_V) => {
       }],
     },
     options: {
-      cutout: "58%",
-      plugins: { legend: { display: leyenda, position: "right", labels: { boxWidth: 12, font: { size: 11 } } } },
+      cutout: "55%",
+      radius: "82%",
+      layout: { padding: { top: 6, bottom: 6, left: 4, right: 4 } },
+      plugins: {
+        legend: {
+          display: leyenda, position: "right",
+          labels: { boxWidth: 11, boxHeight: 11, padding: 9, font: { size: 10.5 }, color: "#374151" },
+        },
+        tooltip: { enabled: false },
+        // Rótulos: cantidad + porcentaje sobre cada porción.
+        datalabels: {
+          display: (ctx) => ctx.dataset.data[ctx.dataIndex] > 0,
+          color: "#fff",
+          font: { size: 10.5, weight: "700" },
+          textAlign: "center",
+          formatter: (value, ctx) => {
+            const etiqueta = String(ctx.chart.data.labels[ctx.dataIndex] || "");
+            const p = total ? (value / total * 100) : 0;
+            const pctTxt = p >= 10 ? p.toFixed(0) + " %" : p.toFixed(1) + " %";
+            // en porciones chicas el texto no entra: va afuera y en gris
+            const dentro = p >= 8;
+            return dentro ? `${etiqueta}\n${pctTxt}` : `${pctTxt}`;
+          },
+          anchor: "center",
+          align: "center",
+          clamp: true,
+        },
+      },
     },
-  }, px, Math.round(px * 0.5));
+  }, Math.round(anchoCm / 2.54 * 96), alto);
+};
+
+/** Tramos de ahorro: barras verticales con la cantidad sobre cada barra. */
+const grafTramos = (tramos, anchoCm = ANCHO_V) => {
+  const px = Math.round(anchoCm / 2.54 * 96);
+  return chartPNG({
+    type: "bar",
+    data: {
+      labels: tramos.map((t) => t.etiqueta),
+      datasets: [{ data: tramos.map((t) => t.n), backgroundColor: tramos.map((t) => t.color), borderRadius: 5 }],
+    },
+    options: {
+      layout: { padding: { top: 16 } },
+      scales: {
+        x: { ticks: { font: { size: 9.5 }, color: "#374151" }, grid: { display: false } },
+        y: { beginAtZero: true, ticks: { precision: 0, font: { size: 9 }, color: "#6B7280" }, grid: { color: "#EEF1F6" } },
+      },
+      plugins: {
+        tooltip: { enabled: false },
+        datalabels: {
+          anchor: "end", align: "top", offset: 2,
+          color: "#1C2333", font: { size: 10.5, weight: "700" },
+          formatter: (v) => (v ? String(v) : ""),
+        },
+      },
+    },
+  }, px, Math.round(px * 0.40));
 };
 
 const grafBarrasV = (items, anchoCm = ANCHO_V) => {
@@ -148,28 +210,6 @@ const grafComparacion = (oficial, adjudicado) => {
       },
     },
   }, px, 150);
-};
-
-const grafDispersion = (rows) => {
-  const px = Math.round(ANCHO_V / 2.54 * 96);
-  return chartPNG({
-    type: "scatter",
-    data: {
-      datasets: Object.entries(COLOR_ESTADO).map(([k, color]) => ({
-        label: ETIQUETA_ESTADO[k] || k,
-        data: rows.filter((r) => r.monto_oficial && r.ahorro_pct !== null && r.estado === k)
-          .map((r) => ({ x: r.monto_oficial / 1e6, y: r.ahorro_pct })),
-        backgroundColor: color, pointRadius: 3,
-      })),
-    },
-    options: {
-      plugins: { legend: { display: true, position: "top", labels: { boxWidth: 10, font: { size: 9 } } } },
-      scales: {
-        x: { title: { display: true, text: "Monto oficial (millones de $)", font: { size: 9 } }, ticks: { font: { size: 8 } } },
-        y: { title: { display: true, text: "Ahorro (%)", font: { size: 9 } }, ticks: { font: { size: 8 } } },
-      },
-    },
-  }, px, Math.round(px * 0.45));
 };
 
 /* ------------------------------------------------------------- Word utils */
@@ -330,12 +370,13 @@ function campo(instr) {
 }
 
 /* ------------------------------------------------------------------ API */
-export async function buildDocx(rows, meta) {
+export async function buildDocx(rows, meta, opciones = {}) {
   const m = metrics(rows);
   const anio = detectarAnio(rows, meta);
   const dist = distOrdenado(m);
   const est = estadoOrdenado(m);
   const titulo = `Informe de obras · Gerencia Zona Oeste (${anio})`;
+  const conAnexo = opciones.anexo !== false;   // el anexo es opcional
 
   const secciones = [];
 
@@ -378,26 +419,66 @@ export async function buildDocx(rows, meta) {
 
   const pngPortada = grafDona(
     dist.map(([k, v], i) => ({ label: k, value: v.n, color: PALETA[i % PALETA.length] })),
-    String(m.n), "", false, 11);
+    { leyenda: false, anchoCm: 10.5 });
+
+  const PROP_A4 = {
+    page: {
+      size: { width: cmTw(21.0), height: cmTw(29.7) },
+      margin: { top: cmTw(2.0), bottom: cmTw(1.8), left: cmTw(2.0), right: cmTw(2.0),
+        header: cmTw(1.0), footer: cmTw(0.9) },
+    },
+  };
+
+  /* ------------------------------------------- carátula (1.ª página) */
+  const tituloInforme = opciones.titulo || "Informe de obras";
+  // Los párrafos vacíos no sirven para separar: se usa espaciado real.
+  const lineaCaratula = (texto, opts = {}) => new Paragraph({
+    alignment: AlignmentType.CENTER,
+    spacing: {
+      before: Math.round((opts.antes || 0) * 20),
+      after: Math.round((opts.despues || 0) * 20),
+      line: Math.round((opts.interlineado || 26) * 20),
+      lineRule: "atLeast",
+    },
+    children: [new TextRun({
+      text: texto,
+      bold: !!opts.bold,
+      size: Math.round((opts.size || 12) * 2),
+      color: opts.color || "1C2333",
+      font: FUENTE,
+    })],
+  });
 
   secciones.push({
-    properties: {
-      page: {
-        size: { width: cmTw(21.0), height: cmTw(29.7) },
-        margin: { top: cmTw(2.0), bottom: cmTw(1.8), left: cmTw(2.0), right: cmTw(2.0),
-          header: cmTw(1.0), footer: cmTw(0.9) },
-      },
-      titlePage: false,
-    },
+    properties: PROP_A4,
     children: [
-      parrafo("ENERSA", { align: AlignmentType.CENTER, bold: true, size: 30, color: AZUL, before: 900, after: 60 }),
+      lineaCaratula("ENERSA", { size: 34, bold: true, color: AZUL, antes: 120 }),
+      lineaCaratula("Gerencia Zona Oeste", { size: 22, bold: true, color: "0D6EFD", despues: 14 }),
+      lineaCaratula(tituloInforme.toUpperCase(), { size: 24, bold: true, antes: 22 }),
+      lineaCaratula(`Ejercicio ${anio}`, { size: 14, color: GRIS_TXT, antes: 6 }),
+      lineaCaratula("Distritos, estados, montos oficiales y adjudicados, contratistas y plazos",
+        { size: 10.5, color: GRIS_TXT, antes: 110 }),
+      lineaCaratula(`${m.n} sub-obras · ${m.nExpedientes} expedientes`,
+        { size: 11, bold: true, color: AZUL, antes: 8 }),
+      lineaCaratula(`Fuente: ${meta.archivo || "listado de obras"}`,
+        { size: 8.5, color: GRIS_TXT, antes: 100 }),
+      lineaCaratula(`Generado el ${new Date().toLocaleDateString("es-AR", { dateStyle: "long" })}`,
+        { size: 8.5, color: GRIS_TXT, antes: 4 }),
+    ],
+  });
+
+  /* --------------------------------------- portada de indicadores */
+  secciones.push({
+    properties: { ...PROP_A4, type: "nextPage" },
+    children: [
+      parrafo("ENERSA", { align: AlignmentType.CENTER, bold: true, size: 30, color: AZUL, before: 700, after: 60 }),
       parrafo(`Gerencia Zona Oeste (${anio})`, { align: AlignmentType.CENTER, bold: true, size: 22, color: "0D6EFD", after: 40 }),
-      parrafo("Informe de obras · distritos, estados y montos", { align: AlignmentType.CENTER, size: 14, color: GRIS_TXT, after: 200 }),
-      imagen(pngPortada, 11, 5.5),
-      new Paragraph({ spacing: { before: 200 }, children: [] }),
+      parrafo(tituloInforme, { align: AlignmentType.CENTER, size: 16, color: GRIS_TXT, after: 180 }),
+      imagen(pngPortada, 10.5, 6.1),
+      new Paragraph({ spacing: { before: 180 }, children: [] }),
       tablaFichas,
       parrafo(`Fuente: ${meta.archivo || "listado de obras"} · generado el ${new Date().toLocaleString("es-AR", { dateStyle: "short", timeStyle: "short" })}`,
-        { align: AlignmentType.CENTER, size: 16, color: GRIS_TXT, before: 240 }),
+        { align: AlignmentType.CENTER, size: 16, color: GRIS_TXT, before: 200 }),
     ],
   });
 
@@ -434,7 +515,9 @@ export async function buildDocx(rows, meta) {
 
   // 2 · Distritos
   cuerpo.push(seccion("2", "Obras por distrito"));
-  cuerpo.push(imagen(grafDona(dist.map(([k, v], i) => ({ label: k, value: v.n, color: PALETA[i % PALETA.length] })), String(m.n), ""), 16, 5.6));
+  cuerpo.push(imagen(grafDona(
+    dist.map(([k, v], i) => ({ label: k, value: v.n, color: PALETA[i % PALETA.length] })),
+    { anchoCm: 13.0 }), 13.0, 10.0));
   cuerpo.push(notaFigura("Figura 1. Participación de cada distrito sobre el total de sub-obras."));
   cuerpo.push(subtitulo("Detalle por distrito"));
   cuerpo.push(tabla(
@@ -453,7 +536,7 @@ export async function buildDocx(rows, meta) {
   cuerpo.push(seccion("3", "Estado de las obras"));
   cuerpo.push(imagen(grafDona(est.map(([k, v], i) => ({
     label: ETIQUETA_ESTADO[k] || k, value: v.n, color: COLOR_ESTADO[k] || PALETA[i % PALETA.length],
-  })), "", ""), 16, 5.6));
+  })), { anchoCm: 13.0 }), 13.0, 10.0));
   cuerpo.push(notaFigura("Figura 3. Distribución de las sub-obras según el estado informado."));
   cuerpo.push(tabla(["Estado", "Obras", "% obras", "Monto oficial", "Monto adjudicado", "Ahorro"],
     est.map(([k, v]) => [ETIQUETA_ESTADO[k] || k, num(v.n), pct(v.n / m.n * 100), money(v.of),
@@ -508,9 +591,37 @@ export async function buildDocx(rows, meta) {
       money(r.monto_adjudicado), pct(r.ahorro_pct)]),
     [1.6, 2.3, 4.6, 2.9, 2.9, 1.7], ["l", "l", "l", "r", "r", "r"], 7.8, 24));
 
-  cuerpo.push(subtitulo("Dispersión: monto oficial y porcentaje de ahorro"));
-  cuerpo.push(imagen(grafDispersion(rows), 16, 7.2));
-  cuerpo.push(notaFigura("Figura 6. Cada punto es una obra; el color indica el estado."));
+  cuerpo.push(subtitulo("Cómo se reparte el ahorro entre las obras"));
+  cuerpo.push(parrafo(
+    `De las ${m.nConAdj} obras comparables, ${m.nBajo} se adjudicaron por debajo del presupuesto oficial, ` +
+    `${m.nSobre} por encima y ${m.nIgual} sin diferencia. El siguiente gráfico agrupa las obras según el ` +
+    `porcentaje de ahorro obtenido, para ver de un vistazo cuántas lograron cada nivel de mejora.`,
+    { size: 10, after: 100 }));
+  cuerpo.push(imagen(grafTramos(m.tramosAhorro), 16, 6.4));
+  cuerpo.push(notaFigura("Figura 6. Cantidad de obras según el porcentaje de ahorro sobre el monto oficial."));
+
+  // Ranking de empresas con mejor ahorro
+  cuerpo.push(subtitulo("Ranking de empresas con mejor ahorro"));
+  cuerpo.push(parrafo(
+    `Empresas con ${m.minObrasRanking} o más obras comparables, ordenadas por el ahorro promedio ` +
+    `respecto del precio oficial (${m.rankingAhorro.length} empresas calificadas).`,
+    { size: 10, after: 100 }));
+  if (m.rankingAhorro.length) {
+    cuerpo.push(tabla(["#", "Empresa", "Obras", "Ahorro medio", "Ahorro acumulado", "Monto adjudicado"],
+      m.rankingAhorro.slice(0, 10).map((r, i) => [
+        String(i + 1), corta(r.contratista, 30), num(r.n), pct(r.ahorro),
+        money(r.ahorroTotal), money(r.adj),
+      ]),
+      [0.9, 6.2, 1.7, 2.8, 3.4, 3.4], ["r", "l", "r", "r", "r", "r"], 8.5, 40));
+    cuerpo.push(notaFigura("El ahorro acumulado es la suma de (oficial − adjudicado) de las obras de la empresa."));
+    cuerpo.push(imagen(grafBarrasH(m.rankingAhorro.slice(0, 10).map((r, i) => ({
+      label: `${r.contratista}`, value: Math.abs(r.ahorro), color: PALETA[i % PALETA.length],
+    })), (v) => pct(v, 0)), 16, Math.max(2.6, 0.62 * Math.min(10, m.rankingAhorro.length) + 0.9)));
+    cuerpo.push(notaFigura("Figura 6b. Ahorro promedio por empresa respecto del precio oficial."));
+  } else {
+    cuerpo.push(parrafo("No hay empresas con suficientes obras comparables para armar el ranking.",
+      { size: 10, italic: true, color: GRIS_TXT }));
+  }
 
   // 5 · Contratistas
   cuerpo.push(seccion("5", "Contratistas"));
@@ -533,8 +644,9 @@ export async function buildDocx(rows, meta) {
   cuerpo.push(notaFigura("Figura 8. Cantidad de sub-obras según la fecha de carga del expediente."));
 
   const tipos = Object.entries(m.porTipo).sort((a, b) => b[1].n - a[1].n);
-  cuerpo.push(imagen(grafDona(tipos.map(([k, v]) => ({ label: k, value: v.n, color: COLOR_TIPO[k] || "#ADB5BD" })), "", ""), 16, 5.6));
-  cuerpo.push(notaFigura(`Figura 9. Obra particular vs. mantenimiento (MMTO). Mantenimiento: ${money(m.ofMmto)} oficiales.`));
+  cuerpo.push(imagen(grafDona(tipos.map(([k, v]) => ({ label: k, value: v.n, color: COLOR_TIPO[k] || "#ADB5BD" })),
+    { anchoCm: 12.0 }), 12.0, 9.2));
+  cuerpo.push(notaFigura(`Figura 9. Obras mandatorias vs. mantenimiento (MMTO). Mantenimiento: ${money(m.ofMmto)} oficiales.`));
 
   if (m.plazos.length) {
     cuerpo.push(subtitulo("Plazos de ejecución"));
@@ -565,7 +677,10 @@ export async function buildDocx(rows, meta) {
     "Monto oficial y adjudicado: suma de los importes declarados. El ahorro se calcula como monto oficial − monto adjudicado; un valor negativo indica adjudicación por encima del presupuesto oficial.",
     `Cobertura de la comparación: ${m.nConAdj} de ${m.n} sub-obras tienen ambos montos; las restantes (${m.n - m.nConAdj}) no tienen adjudicación y quedan fuera de los porcentajes de ahorro.`,
     `Distrito: columna «Distrito» del listado (${dist.map(([k]) => k).join(", ")}).`,
-    "MMTO: las filas con código MMTO corresponden a intervenciones de mantenimiento, no a obras de concurso.",
+    "Obras mandatorias: las obras de concurso del listado. MMTO: las filas con código MMTO corresponden a intervenciones de mantenimiento, no a obras de concurso.",
+    conAnexo
+      ? "Anexo: incluye el detalle completo de las sub-obras en hoja horizontal. Se puede omitir al generar el informe."
+      : "Anexo: este informe se generó sin el anexo de detalle completo.",
   ].forEach((t) => cuerpo.push(new Paragraph({
     bullet: { level: 0 },
     spacing: { after: 40 },
@@ -584,7 +699,7 @@ export async function buildDocx(rows, meta) {
   });
 
   /* ----------------------------------------------------- anexo horizontal */
-  secciones.push({
+  if (conAnexo) secciones.push({
     properties: {
       type: "nextPage",
       page: {
@@ -628,5 +743,5 @@ export async function buildDocx(rows, meta) {
   });
 
   const blob = await Packer.toBlob(doc);
-  return { blob, anio, metrics: m };
+  return { blob, anio, metrics: m, conAnexo };
 }
