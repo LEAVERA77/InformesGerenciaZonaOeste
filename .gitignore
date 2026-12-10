@@ -3,3 +3,6 @@
 .venv/
 __pycache__/
 *.pyc
+
+# Salidas generadas por la app web
+informes/informe_*.html
