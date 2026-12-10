@@ -12,7 +12,7 @@
 import {
   money, mm, pct, num, fechaAR, corta, metrics, detectarAnio,
   ETIQUETA_ESTADO, COLOR_ESTADO, COLOR_TIPO, PALETA, MESES,
-  CATEGORIAS, CATEGORIAS_INVERSION, GRUPOS, GRUPO_COLOR, CATEGORIA_COLOR, CAT_LABEL,
+  CATEGORIAS, CATEGORIAS_DISTRIBUCION, GRUPOS, GRUPO_COLOR, CATEGORIA_COLOR, CAT_LABEL,
   categoria, grupo, motivoCorto,
   distOrdenado, estadoOrdenado,
 } from "./metrics.js";
@@ -372,7 +372,8 @@ function tabla(headers, filas, anchos, alinear = [], size = 8.5, limite = 40) {
     cantSplit: true,
     children: f.map((v, i) => {
       let texto = v;
-      if (typeof v === "string" && alinear[i] !== "r") texto = corta(v, limite);
+      const lim = Array.isArray(limite) ? limite[i] : limite;
+      if (typeof v === "string" && alinear[i] !== "r" && lim) texto = corta(v, lim);
       return celda(texto, {
         size,
         align: alinear[i] === "r" ? AlignmentType.RIGHT : AlignmentType.LEFT,
@@ -709,17 +710,18 @@ export async function buildDocx(rows, meta, opciones = {}) {
   })), 16, 6.2));
   cuerpo.push(notaFigura("Figura 7. Cantidad de sub-obras según la fecha de carga del expediente."));
 
-  // Categorías de obra (inversión, podas, limpieza de traza, mantenimiento,
-  // mandatorias y Secretaría de Energía).
+  // Categorías de obra: inversión (obra nueva que se activa) y mantenimiento
+  // (refuerzo o remodelación de lo existente, podas y limpiezas de traza),
+  // además de las mandatorias y las de la Secretaría de Energía.
   const cats = CATEGORIAS.filter((c) => m.porCategoria[c])
     .map((c) => [c, m.porCategoria[c]]);
   cuerpo.push(subtitulo("Categoría de las obras"));
   cuerpo.push(parrafo(
-    "Se clasifican según la columna «Solicitado por»: las pedidas por Distribución / ENERSA / Dist. " +
-    "son de inversión y dentro de ellas se separan mantenimiento (código o N° de proy. con MTTO), " +
-    "podas y limpieza de traza (sin otras tareas: montaje, remodelación, cambio, construcción, " +
-    "refuerzo); las pedidas por un cliente son mandatorias y las de la Secretaría de Energía se " +
-    "informan aparte.", { size: 10, after: 100 }));
+    "Las obras pedidas por Distribución / Dist. / ENERSA se separan en dos grupos que no se " +
+    "mezclan: inversión (montaje, tendido o construcción de instalaciones nuevas que se activan y " +
+    "entran al activo) y mantenimiento (refuerzo o remodelación de una instalación que ya está en " +
+    "el activo). Las podas y las limpiezas de traza son mantenimiento. Las pedidas por un cliente " +
+    "son mandatorias y las de la Secretaría de Energía se informan aparte.", { size: 10, after: 100 }));
   cuerpo.push(imagen(grafDona(cats.map(([k, v]) => ({ label: CAT_LABEL[k] || k, value: v.n, color: CATEGORIA_COLOR[k] || "#ADB5BD" })),
     { anchoCm: 12.0 }), 12.0, 9.2));
   cuerpo.push(notaFigura("Figura 8. Composición de las obras por categoría."));
@@ -733,25 +735,35 @@ export async function buildDocx(rows, meta, opciones = {}) {
   if (grupos.length) {
     cuerpo.push(imagen(grafDona(grupos.map(([k, v]) => ({ label: k, value: v.n, color: GRUPO_COLOR[k] || "#ADB5BD" })),
       { anchoCm: 11.0 }), 11.0, 8.4));
-    cuerpo.push(notaFigura("Figura 8c. Inversión (incluido mantenimiento) frente a mandatorias y Secretaría de Energía."));
+    cuerpo.push(notaFigura("Figura 8c. Mantenimiento, inversión, mandatorias y Secretaría de Energía (grupos que no se mezclan)."));
     cuerpo.push(tabla(["Grupo", "Obras", "% obras", "Monto oficial", "% monto", "Monto adjudicado", "Ahorro medio"],
       grupos.map(([k, v]) => [k, num(v.n), pct(v.n / m.n * 100), money(v.of), pct(v.of / m.totOf * 100),
         v.adj ? money(v.adj) : "—", pct(media(v.ahorros))]),
-      [2.7, 1.6, 1.7, 2.9, 1.6, 3.3, 2.2], ["l", "r", "r", "r", "r", "r", "r"], 8.5, 26));
+      [3.2, 1.5, 1.5, 3.2, 1.5, 3.1, 1.9], ["l", "r", "r", "r", "r", "r", "r"], 8.5, [24]));
   }
+  cuerpo.push(subtitulo("Detalle por categoría"));
   cuerpo.push(tabla(["Categoría", "Obras", "% obras", "Monto oficial", "% monto", "Monto adjudicado", "Ahorro medio"],
     cats.map(([k, v]) => [CAT_LABEL[k] || k, num(v.n), pct(v.n / m.n * 100), money(v.of), pct(v.of / m.totOf * 100),
       v.adj ? money(v.adj) : "—", pct(media(v.ahorros))]),
-    [2.7, 1.6, 1.7, 2.9, 1.6, 3.3, 2.2], ["l", "r", "r", "r", "r", "r", "r"], 8.5, 26));
-  // Matriz categoría × distrito
+    [3.2, 1.5, 1.5, 3.2, 1.5, 3.1, 1.9], ["l", "r", "r", "r", "r", "r", "r"], 8.5, [26]));
+  // Matriz inversión / mantenimiento × distrito (sin mezclarlos).
   const distNombres = dist.map(([k]) => k);
   const matCat = {};
   rows.forEach((r) => {
-    const k = `${categoria(r)}|${r.distrito}`;
+    const c = categoria(r);
+    if (!CATEGORIAS_DISTRIBUCION.includes(c)) return;
+    const k = `${c}|${r.distrito}`;
     matCat[k] = (matCat[k] || 0) + 1;
   });
+  const totalCat = {};
+  rows.forEach((r) => {
+    const c = categoria(r);
+    totalCat[c] = (totalCat[c] || 0) + 1;
+  });
+  cuerpo.push(subtitulo("Inversión y mantenimiento por distrito"));
   cuerpo.push(tabla(["Categoría", ...distNombres, "Total"],
-    cats.map(([c, v]) => [CAT_LABEL[c] || c, ...distNombres.map((d) => num(matCat[`${c}|${d}`] || 0)), num(v.n)]),
+    CATEGORIAS_DISTRIBUCION.map((c) => [CAT_LABEL[c] || c,
+      ...distNombres.map((d) => num(matCat[`${c}|${d}`] || 0)), num(totalCat[c] || 0)]),
     [3.0, ...distNombres.map(() => 4.6), 2.2], ["l", ...distNombres.map(() => "r"), "r"], 8.5, 24));
 
   if (m.plazos.length) {
@@ -783,7 +795,7 @@ export async function buildDocx(rows, meta, opciones = {}) {
     "Monto oficial y adjudicado: suma de los importes declarados. El ahorro se calcula como monto oficial − monto adjudicado; un valor negativo indica adjudicación por encima del presupuesto oficial.",
     `Cobertura de la comparación: ${m.nConAdj} de ${m.n} sub-obras tienen ambos montos; las restantes (${m.n - m.nConAdj}) no tienen adjudicación y quedan fuera de los porcentajes de ahorro.`,
     `Distrito: columna «Distrito» del listado (${dist.map(([k]) => k).join(", ")}).`,
-    "Obras mandatorias: las obras de concurso del listado. MMTO: las filas con código MMTO corresponden a intervenciones de mantenimiento, no a obras de concurso.",
+    "Obras mandatorias: las obras de concurso del listado, pedidas y pagadas por un cliente. MMTO: las filas con código MMTO se cuentan como mantenimiento (refuerzo o remodelación de lo existente), no como obra de concurso; y la inversión (obra nueva que se activa) nunca se suma al mantenimiento.",
     conAnexo
       ? "Anexo: incluye el detalle completo de las sub-obras en hoja horizontal. Se puede omitir al generar el informe."
       : "Anexo: este informe se generó sin el anexo de detalle completo.",

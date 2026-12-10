@@ -159,26 +159,53 @@ servidor.
 
 ## Clasificación de obras
 
-Primero se agrupa por **«Solicitado por»** y después se abre la inversión:
+Primero se mira **«Solicitado por»**, después la descripción. La regla central es
+que **la inversión y el mantenimiento no se mezclan**: una obra es de inversión
+o es de mantenimiento, nunca las dos cosas.
 
 | Grupo | Regla |
 |---|---|
 | **Secretaría de Energía** | contiene *Secretaría*, *Sec. de Energía* o empieza con *SE* |
 | **Obra mandatoria** | nombre propio: la pide y la paga un cliente |
-| **Inversión** | contiene *Distribución*, *Dist.* o *ENERSA* |
+| **Inversión / Mantenimiento** | contiene *Distribución*, *Dist.* o *ENERSA* |
 
-Dentro de la **Inversión** se separan cuatro categorías, para no mezclar el
-mantenimiento con las podas ni con las limpiezas de traza:
+Dentro de las obras de la Distribución se separan dos categorías que no se
+mezclan:
 
-| Categoría | Regla |
+| Categoría | Criterio |
 |---|---|
-| **Inversión · mantenimiento** | el código es `MMTO`/`MMxx` o el **N° de proy.** dice `MTTO` |
-| **Inversión · podas** | la descripción dice *poda/podas* y **ninguna** de estas palabras: montaje, remodelación, cambio, construcción, refuerzo (tampoco reemplazo, instalación, postes, columnas, SETD, acometidas…) |
-| **Inversión · limpieza de traza** | la descripción dice *limpieza* sin esas otras tareas |
-| **Inversión** | el resto de las obras de distribución |
+| **Inversión** | obra **nueva**: montaje, tendido o construcción de instalaciones que se **activan** e ingresan al activo de la empresa |
+| **Mantenimiento** | **refuerzo o remodelación** de una instalación **ya existente** en el activo, más las **podas** y las **limpiezas de traza** |
 
-Las podas y limpiezas **puras** se informan aparte aunque vengan cargadas como
-mantenimiento: una poda de árboles nunca se cuenta como mantenimiento.
+Para decidirlo se mira la **tarea del comienzo de la descripción** (los primeros
+60 caracteres), porque una obra nueva puede llevar un refuerzo anexo sin dejar de
+ser inversión:
+
+| Tarea inicial | Categoría |
+|---|---|
+| remodelación, refuerzo, reemplazo, reparación, recambio, zanjeo… | Mantenimiento |
+| montaje, tendido, construcción, instalación, ampliación… | Inversión |
+
+Las **podas** y **limpiezas de traza puras** se informan aparte —`Mantenimiento ·
+podas` y `Mantenimiento · limpieza de traza`— aunque vengan con código `MMTO`. Si
+la descripción contiene además montaje, remodelación, cambio, construcción,
+refuerzo (u otras tareas como instalación, postes, columnas, SETD, acometidas) no
+cuentan como poda ni como limpieza y se clasifican por su tarea principal.
+
+Cuando la descripción no alcanza, el `MMTO` / `MMxx` del código y el «MTTO» del
+**N° de proy.** se usan como respaldo para reconocer mantenimiento (`MMTO`, en la
+práctica, es un uso residual).
+
+Si el comienzo de la descripción no dice nada, manda el código `MMTO` / `MMxx`
+o el «MTTO» del **N° de proy.** antes que una palabra de tarea suelta más
+adelante en el texto.
+
+Resultado sobre el listado 2026: **Inversión 34**, **Mantenimiento 102**,
+**Mantenimiento · podas 26**, **Mantenimiento · limpieza de traza 11**,
+**Obra mandatoria 217** y **Secretaría de Energía 8** (total 398). Los grupos del
+informe son **Mantenimiento 139**, **Inversión 34**, **Obra mandatoria 217** y
+**Secretaría de Energía 8**. El clasificador del navegador y el de Python dan
+exactamente el mismo resultado sobre las 398 sub-obras.
 
 ## Sobre la extracción (importante)
 

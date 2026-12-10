@@ -8,7 +8,8 @@
 import {
   metrics, detectarAnio, money, mm, pct, num, fechaAR, corta,
   ETIQUETA_ESTADO, COLOR_ESTADO, COLOR_TIPO, PALETA, MESES,
-  distOrdenado, estadoOrdenado, CATEGORIAS, CATEGORIAS_INVERSION, GRUPOS, GRUPO_COLOR,
+  distOrdenado, estadoOrdenado, CATEGORIAS, CATEGORIAS_MANTENIMIENTO, CATEGORIAS_DISTRIBUCION,
+  GRUPOS, GRUPO_COLOR,
   CATEGORIA_COLOR, CATEGORIA_DETALLE, CAT_LABEL,
   categoria, motivoCorto,
 } from "./metrics.js";
@@ -382,11 +383,12 @@ export function buildInforme(rows, meta, titulo, opciones = {}) {
   const tablaGrupo = tabla(["Grupo", "Obras", "% obras", "Monto oficial", "% monto",
     "Monto adjudicado", "Ahorro medio"], filasGrupo, "t-datos",
     { 1: "num", 2: "num", 3: "num", 4: "num", 5: "num", 6: "num" });
-  // Inversión por distrito, separando limpieza de traza, podas y mantenimiento.
+  // Inversión y mantenimiento por distrito, sin mezclar el refuerzo/remodelación
+  // con las podas ni con las limpiezas de traza.
   const matInv = {};
   rows.forEach((r) => {
     const c = categoria(r);
-    if (!CATEGORIAS_INVERSION.includes(c)) return;
+    if (!CATEGORIAS_DISTRIBUCION.includes(c)) return;
     const k = `${c}|${r.distrito}`;
     matInv[k] = (matInv[k] || 0) + 1;
   });
@@ -395,7 +397,7 @@ export function buildInforme(rows, meta, titulo, opciones = {}) {
     type: "bar",
     data: {
       labels: distInv,
-      datasets: CATEGORIAS_INVERSION.map((c) => ({
+      datasets: CATEGORIAS_DISTRIBUCION.map((c) => ({
         label: c,
         data: distInv.map((d) => matInv[`${c}|${d}`] || 0),
         backgroundColor: CATEGORIA_COLOR[c],
@@ -506,8 +508,11 @@ export function buildInforme(rows, meta, titulo, opciones = {}) {
         montos; las restantes (${m.n - m.nConAdj}) no tienen adjudicación y quedan fuera de los
         porcentajes de ahorro.</li>
     <li><strong>Distrito:</strong> columna «Distrito» del listado (${dist.map(([k]) => esc(k)).join(", ")}).</li>
-    <li><strong>MMTO:</strong> las filas con código MMTO son intervenciones de mantenimiento,
-        no obras de concurso.</li>
+    <li><strong>Clasificación:</strong> la inversión (montaje, tendido o construcción de
+        instalaciones nuevas que se activan e ingresan al activo) no se mezcla con el
+        mantenimiento (refuerzo o remodelación de lo existente), que incluye las podas y las
+        limpiezas de traza. Las filas con código MMTO se cuentan como mantenimiento, no como
+        obras de concurso.</li>
     <li><strong>Privacidad:</strong> el PDF nunca se sube a un servidor; todo el procesamiento
         ocurre en este navegador.</li>
   </ul>`;
@@ -579,15 +584,16 @@ export function buildInforme(rows, meta, titulo, opciones = {}) {
   <h2 class="sec">5 · Evolución y composición</h2>
   ${card("Inversión vs. mandatorias y Secretaría de Energía",
     `<div class="chart-box alto"><canvas id="chGrupo"></canvas></div><div class="sep"></div>${tablaGrupo}`,
-    "La inversión (obras pedidas por Distribución, Dist. o ENERSA, incluidas las de "
-    + "mantenimiento) se compara con las mandatorias y las de la Secretaría de Energía.")}
+    "Inversión: obra nueva pedida por Distribución, Dist. o ENERSA que se activa y entra al "
+    + "activo, sin mezclarse con el mantenimiento. Mantenimiento: refuerzo o remodelación de lo "
+    + "existente, podas y limpiezas de traza.")}
   ${card("Obras cargadas por mes", `<div class="chart-box"><canvas id="chMes"></canvas></div>`,
     "Según la fecha de carga del expediente.")}
   <div class="grid g2">
     ${card("Categoría de las obras", `<div class="chart-box alto"><canvas id="chTipo"></canvas></div>`,
-    `Inversión separada en mantenimiento (código o N° de proy. con MTTO), podas y limpieza de traza (sin otras tareas), más mandatorias y Secretaría de Energía.`)}
-    ${card("Inversión por distrito", `<div class="chart-box"><canvas id="chCatDist"></canvas></div>`,
-    "Cantidad de obras de inversión en cada distrito, separando limpieza de traza, podas y mantenimiento.")}
+    `Inversión (obra nueva que se activa) y mantenimiento (refuerzo o remodelación de lo existente), separado en podas y limpieza de traza; más mandatorias y Secretaría de Energía.`)}
+    ${card("Inversión y mantenimiento por distrito", `<div class="chart-box"><canvas id="chCatDist"></canvas></div>`,
+    "Cantidad de obras en cada distrito, separando la inversión (obra nueva) del mantenimiento, las podas y las limpiezas de traza.")}
   </div>
   <div class="grid g2">
     ${card("Plazos de ejecución", `<div class="grid g3" style="gap:10px">

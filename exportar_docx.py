@@ -61,7 +61,8 @@ COLOR_ESTADO = G.COLOR_ESTADO
 ETIQUETA_ESTADO = G.ETIQUETA_ESTADO
 MESES = G.MESES
 CATEGORIAS = G.CATEGORIAS
-CATEGORIAS_INVERSION = G.CATEGORIAS_INVERSION
+CATEGORIAS_MANTENIMIENTO = G.CATEGORIAS_MANTENIMIENTO
+CATEGORIAS_DISTRIBUCION = G.CATEGORIAS_DISTRIBUCION
 GRUPOS = G.GRUPOS
 GRUPO_COLOR = G.GRUPO_COLOR
 CATEGORIA_COLOR = G.CATEGORIA_COLOR
@@ -357,8 +358,10 @@ def tabla_datos(doc, headers: list[str], filas: list[list[Any]],
         cells = row.cells
         for i, val in enumerate(fila):
             texto = val
-            if isinstance(val, str) and alinear[i] == "left":
-                texto = G.corta(val, limite_texto)
+            lim = (limite_texto[i] if i < len(limite_texto) else limite_texto[-1]) \
+                if isinstance(limite_texto, (list, tuple)) else limite_texto
+            if isinstance(val, str) and lim:
+                texto = G.corta(val, lim)
             celda_texto(cells[i], texto, size=size,
                         align="right" if alinear[i] == "right" else "left")
             if resaltar and n % 2 == 1:
@@ -969,23 +972,27 @@ def construir(rows: list[dict], meta: dict, anio: str | None = None,
     subtitulo(doc, "Categoría de las obras")
     p = doc.add_paragraph()
     r = p.add_run(
-        "Las obras se clasifican según la columna «Solicitado por» y la descripción: "
-        "las pedidas por Distribución / ENERSA / Dist. son de inversión y dentro de "
-        "ellas se separan limpieza de traza, podas (sin otras tareas) y mantenimiento "
-        "(MMTO); las pedidas por un cliente son mandatorias y las de la Secretaría de "
-        "Energía se informan aparte.")
+        "Las obras se clasifican según la columna «Solicitado por» y la descripción. "
+        "Inversión es la obra nueva (montaje, tendido o construcción de instalaciones) "
+        "que se activa e ingresa al activo de la empresa; mantenimiento es el refuerzo "
+        "o la remodelación de una instalación ya existente, y comprende también las "
+        "podas y las limpiezas de traza. Nunca se mezclan: las obras de inversión se "
+        "activan y no se cuentan como mantenimiento. Las pedidas por un cliente son "
+        "mandatorias y las de la Secretaría de Energía se informan aparte.")
     r.font.size = Pt(9.5)
     r.font.name = FUENTE
     imagen(doc, graf_dona(
         [(k, v["n"], CATEGORIA_COLOR.get(k, "#ADB5BD")) for k, v in cats],
-        str(sum(v["n"] for k, v in cats if k in CATEGORIAS_INVERSION)),
-        "de inversión", ancho=7.4), 11.5)
+        str(sum(v["n"] for k, v in cats if k in CATEGORIAS_MANTENIMIENTO)),
+        "de mantenimiento", ancho=7.4), 11.5)
     nota(doc, "Figura 8. Composición de las obras por categoría.")
 
     imagen(doc, graf_barras_h(
-        [(cat_label(k), v["of"], "#6F42C1", money(v["of"])) for k, v in cats], "", 17.0), 17.0)
+        [(cat_label(k), v["of"], CATEGORIA_COLOR.get(k, "#6F42C1"), money(v["of"]))
+         for k, v in cats], "", 17.0), 17.0)
     nota(doc, "Figura 8b. Monto oficial por categoría de obra.")
 
+    subtitulo(doc, "Detalle por categoría")
     filas_cat = [[
         cat_label(k), str(v["n"]), pct(share(v["n"], m["n"])), money(v["of"]),
         pct(share(v["of"], m["tot_of"])), money(v["adj"] or None),
@@ -993,16 +1000,17 @@ def construir(rows: list[dict], meta: dict, anio: str | None = None,
     ] for k, v in cats]
     tabla_datos(doc, ["Categoría", "Obras", "% obras", "Monto oficial", "% monto",
                       "Monto adjudicado", "Ahorro medio"], filas_cat,
-                anchos=[2.7, 1.6, 1.7, 2.9, 1.6, 3.3, 2.2],
-                alinear=("left", "right", "right", "right", "right", "right", "right"))
+                anchos=[3.2, 1.5, 1.5, 3.2, 1.5, 3.1, 1.9],
+                alinear=("left", "right", "right", "right", "right", "right", "right"),
+                limite_texto=[26])
 
     # Inversión vs. mandatorias y Secretaría (comparación directa)
     grupos = [(k, m["por_grupo"][k]) for k in GRUPOS if k in m["por_grupo"]]
     imagen(doc, graf_dona(
         [(k, v["n"], GRUPO_COLOR.get(k, "#ADB5BD")) for k, v in grupos],
         str(m["n"]), "obras", ancho=7.0), 11.0)
-    nota(doc, "Figura 8c. Inversión (incluido mantenimiento) frente a mandatorias "
-              "y Secretaría de Energía.")
+    nota(doc, "Figura 8c. Mantenimiento, inversión, mandatorias y Secretaría de "
+              "Energía (grupos que no se mezclan).")
     filas_gr = [[
         k, str(v["n"]), pct(share(v["n"], m["n"])), money(v["of"]),
         pct(share(v["of"], m["tot_of"])), money(v["adj"] or None),
@@ -1010,20 +1018,22 @@ def construir(rows: list[dict], meta: dict, anio: str | None = None,
     ] for k, v in grupos]
     tabla_datos(doc, ["Grupo", "Obras", "% obras", "Monto oficial", "% monto",
                       "Monto adjudicado", "Ahorro medio"], filas_gr,
-                anchos=[2.7, 1.6, 1.7, 2.9, 1.6, 3.3, 2.2],
-                alinear=("left", "right", "right", "right", "right", "right", "right"))
+                anchos=[3.2, 1.5, 1.5, 3.2, 1.5, 3.1, 1.9],
+                alinear=("left", "right", "right", "right", "right", "right", "right"),
+                limite_texto=[24])
 
-    # Matriz categoría × distrito
+    # Matriz inversión / mantenimiento × distrito (sin mezclarlos).
+    subtitulo(doc, "Inversión y mantenimiento por distrito")
     from collections import Counter as _C
     mat_cat = _C((G.categoria(r), r["distrito"]) for r in rows)
+    total_cat = _C(G.categoria(r) for r in rows)
     dists = [k for k, _ in sorted(m["por_distrito"].items(), key=lambda kv: -kv[1]["n"])]
-    filas_mat = [[cat_label(k)] + [str(mat_cat.get((k, d), 0) or "—") for d in dists]
-                 + [str(v["n"])] for k, v in cats]
+    filas_mat = [[inv_label(k)]
+                 + [str(mat_cat.get((k, d), 0) or "—") for d in dists]
+                 + [str(total_cat.get(k, 0))] for k in CATEGORIAS_DISTRIBUCION]
     tabla_datos(doc, ["Categoría"] + dists + ["Total"], filas_mat,
                 anchos=[4.6] + [2.6] * len(dists) + [1.8],
                 alinear=("left",) + ("right",) * (len(dists) + 1))
-
-
 
     if m["plazos"]:
         subtitulo(doc, "Plazos de ejecución")

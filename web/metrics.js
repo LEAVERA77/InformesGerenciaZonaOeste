@@ -18,36 +18,41 @@ export const COLOR_ESTADO = {
   "ADJUDICADA": "#6d28d9",
 };
 
-/* Categorías de obra (se calculan a partir de «Solicitado por», «Descripción»
-   y «N° de proy.»: las de inversión se abren en mantenimiento, podas y limpieza
-   de traza, para no mezclarlas). */
+/* Categorías de obra.
+   Primero se define si la obra es INVERSIÓN (obra nueva que se activa y entra al
+   activo de la empresa) o MANTENIMIENTO (refuerzo o remodelación de algo que ya
+   está en el activo, más las podas y las limpiezas de traza). Nunca se mezclan. */
 export const CATEGORIAS = [
   "Inversión",
-  "Inversión · mantenimiento",
-  "Inversión · podas",
-  "Inversión · limpieza de traza",
+  "Mantenimiento",
+  "Mantenimiento · podas",
+  "Mantenimiento · limpieza de traza",
   "Obra mandatoria",
   "Secretaría de Energía",
 ];
 
-/** Categorías que pertenecen a la inversión (grupo «Inversión»). */
-export const CATEGORIAS_INVERSION = [
-  "Inversión", "Inversión · mantenimiento", "Inversión · podas", "Inversión · limpieza de traza",
+/** Sub-categorías del mantenimiento (para abrir el detalle por distrito). */
+export const CATEGORIAS_MANTENIMIENTO = [
+  "Mantenimiento", "Mantenimiento · podas", "Mantenimiento · limpieza de traza",
 ];
 
-export const GRUPOS = ["Inversión", "Obra mandatoria", "Secretaría de Energía"];
+/** Categorías de distribución (inversión + mantenimiento), para las matrices. */
+export const CATEGORIAS_DISTRIBUCION = ["Inversión", ...CATEGORIAS_MANTENIMIENTO];
+
+export const GRUPOS = ["Inversión", "Mantenimiento", "Obra mandatoria", "Secretaría de Energía"];
 
 export const GRUPO_COLOR = {
   "Inversión": "#1d4ed8",
+  "Mantenimiento": "#65a30d",
   "Obra mandatoria": "#6d28d9",
   "Secretaría de Energía": "#c2410c",
 };
 
 export const CATEGORIA_COLOR = {
   "Inversión": "#1d4ed8",
-  "Inversión · mantenimiento": "#65a30d",
-  "Inversión · podas": "#059669",
-  "Inversión · limpieza de traza": "#0f766e",
+  "Mantenimiento": "#65a30d",
+  "Mantenimiento · podas": "#059669",
+  "Mantenimiento · limpieza de traza": "#0f766e",
   "Obra mandatoria": "#6d28d9",
   "Secretaría de Energía": "#c2410c",
 };
@@ -55,72 +60,84 @@ export const CATEGORIA_COLOR = {
 /** Etiqueta corta de cada categoría, para gráficos y tablas. */
 export const CAT_LABEL = {
   "Inversión": "Inversión",
-  "Inversión · mantenimiento": "Mtto.",
-  "Inversión · podas": "Podas",
-  "Inversión · limpieza de traza": "Limpieza",
+  "Mantenimiento": "Mantenimiento",
+  "Mantenimiento · podas": "Podas",
+  "Mantenimiento · limpieza de traza": "Limpieza de traza",
   "Obra mandatoria": "Mandatoria",
   "Secretaría de Energía": "Sec. Energía",
 };
 
 export const CATEGORIA_DETALLE = {
-  "Inversión": "Inversión: obras pedidas por Distribución / ENERSA / Dist. que no son mantenimiento, poda ni limpieza",
-  "Inversión · mantenimiento": "Inversión de mantenimiento (código o N° de proy. con MTTO)",
-  "Inversión · podas": "Inversión: poda de árboles, sin otras tareas en la descripción",
-  "Inversión · limpieza de traza": "Inversión: limpieza bajo la traza de líneas, sin otras tareas",
+  "Inversión": "Obra nueva de distribución (montaje, tendido o construcción) que se activa e ingresa al activo",
+  "Mantenimiento": "Refuerzo o remodelación de una instalación que ya está en el activo",
+  "Mantenimiento · podas": "Mantenimiento: poda de árboles bajo la traza, sin otras tareas",
+  "Mantenimiento · limpieza de traza": "Mantenimiento: limpieza bajo la traza de líneas, sin otras tareas",
   "Obra mandatoria": "Pedidas por un cliente y pagadas por el cliente",
   "Secretaría de Energía": "Pedidas por la Secretaría de Energía (Secretaría / SE)",
 };
 
-/* Palabras que indican que la obra tiene otros trabajos además de poda o
-   limpieza (así no se mezclan las podas con obras anexas). Incluye las que
-   pidió la Gerencia: montaje, remodelación, cambio, construcción y refuerzo. */
+/* Palabras de obra NUEVA (montaje, tendido, construcción, instalación): la obra
+   se activa y entra al activo de la empresa → inversión. */
+const TAREA_NUEVA = /montaje|tendido|construccion|instalacion|instalar|ampliacion|l\.?a\.?p|centro compacto|colocacion/;
+
+/* Palabras de obra sobre lo EXISTENTE (refuerzo, remodelación, cambio,
+   reemplazo, normalización, verticalización…): mantenimiento. */
+const TAREA_EXISTENTE = /refuerzo|remodelac|remodelar|cambio|reemplaz|normaliz|verticaliz|reparac|reubicac|corrimiento|aplomar|repintado|mantenimiento|anulacion|identificacion/;
+
+/* Palabras que indican otros trabajos además de poda o limpieza, para no
+   mezclar una poda de árboles con una obra anexa. */
 const OTRAS_TAREAS = /montaje|remodelacion|cambio|construccion|refuerzo|reemplazo|instalacion|columna|poste|setd|setr|acometida|reconect|extension|normalizacion/;
 
 /** Normaliza para comparar: minúsculas y sin acentos. */
 export const norm = (s) => String(s || "")
   .normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 
-/** ¿La obra es de mantenimiento? Por código MMTO o por «MTTO» en el N° de proy. */
+/** ¿La obra está cargada como mantenimiento? Código MMTO/MMxx o N° proy. con MTTO. */
 export const esMantenimiento = (r) => {
   const cod = String(r.codigo || "").trim().toUpperCase();
-  // Código «MMTO» (o variantes MM03): mantenimiento cargado en esa columna.
   if (cod.startsWith("MM")) return true;
-  // O «MTTO» en el N° de proyecto (columna n° de proy. del listado).
   return /mtto/i.test(String(r.nproy || "")) || /mtto/i.test(String(r.tipo || ""));
 };
 
-/** Grupo: Inversión / Obra mandatoria / Secretaría de Energía. */
+/** Grupo: Inversión / Mantenimiento / Obra mandatoria / Secretaría de Energía. */
 export function grupo(r) {
   const sp = norm(r.solicitado_por);
   if (/secretaria|sec\.?\s*de\s*energia|^se[-\s–]/.test(sp)) return "Secretaría de Energía";
   if (!/distribucion|enersa|\bdist\./.test(sp)) return "Obra mandatoria";
-  return "Inversión";
+  const c = categoria(r);
+  return c === "Inversión" ? "Inversión" : "Mantenimiento";
 }
 
 /**
- * Categoría de una obra según «Solicitado por», «Descripción» y «N° de proy.»:
- *  · Secretaría de Energía → pide la Secretaría (Secretaría / Sec. de Energía / SE-)
- *  · Obra mandatoria       → nombre propio (cliente), no la Distribución
- *  · Inversión             → Solicitado por: Distribución, ENERSA o Dist.
- *    Dentro de la inversión se separa:
- *      - mantenimiento (código MMTO o «MTTO» en N° de proy.): nunca se mezcla
- *        con podas ni limpiezas de traza, aunque la descripción las mencione;
- *      - podas (poda/podas sin otras tareas: montaje, remodelación, cambio,
- *        construcción, refuerzo…);
- *      - limpieza de traza (limpieza sin esas otras tareas);
- *      - el resto, «Inversión» de obras.
+ * Categoría de una obra. Sólo las pedidas por Distribución / Dist. / ENERSA se
+ * abren en inversión y mantenimiento:
+ *  · podas puras y limpiezas de traza puras → mantenimiento (nunca inversión);
+ *  · la tarea principal de la descripción decide: si es refuerzo, remodelación,
+ *    cambio, reemplazo… es mantenimiento (obra ya existente en el activo);
+ *    si es montaje, tendido, construcción o instalación es inversión (obra nueva
+ *    que se activa);
+ *  · si la descripción no alcanza, manda el código / N° de proy. MMTO.
  */
 export function categoria(r) {
-  const g = grupo(r);
-  if (g !== "Inversión") return g;
+  const g = norm(r.solicitado_por);
+  if (/secretaria|sec\.?\s*de\s*energia|^se[-\s–]/.test(g)) return "Secretaría de Energía";
+  if (!/distribucion|enersa|\bdist\./.test(g)) return "Obra mandatoria";
+
   const de = norm(r.descripcion);
-  // Podas y limpiezas de traza puras (sin otras tareas) se informan aparte,
-  // aunque vengan cargadas como mantenimiento (MMTO): así no se mezclan.
   const podaPura = /\bpoda/.test(de) && !OTRAS_TAREAS.test(de);
   const limpiezaPura = /limpieza/.test(de) && !OTRAS_TAREAS.test(de);
-  if (limpiezaPura) return "Inversión · limpieza de traza";
-  if (podaPura) return "Inversión · podas";
-  if (esMantenimiento(r)) return "Inversión · mantenimiento";
+  if (limpiezaPura) return "Mantenimiento · limpieza de traza";
+  if (podaPura) return "Mantenimiento · podas";
+
+  // La tarea principal suele estar al principio de la descripción.
+  const inicio = de.slice(0, 60);
+  if (TAREA_EXISTENTE.test(inicio)) return "Mantenimiento";
+  if (TAREA_NUEVA.test(inicio)) return "Inversión";
+  // Si el comienzo no dice nada, manda el código MMTO / «MTTO» (uso residual)
+  // antes que una palabra de tarea suelta en el resto de la descripción.
+  if (esMantenimiento(r)) return "Mantenimiento";
+  if (TAREA_EXISTENTE.test(de)) return "Mantenimiento";
+  if (TAREA_NUEVA.test(de)) return "Inversión";
   return "Inversión";
 }
 
