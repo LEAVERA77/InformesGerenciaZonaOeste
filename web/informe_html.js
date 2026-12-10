@@ -476,7 +476,7 @@ header.hero{background:linear-gradient(135deg,#0b2a5b 0%,#0d6efd 55%,#20c997 130
 .card h3{margin:0 0 2px;font-size:15.5px;letter-spacing:-.2px}
 .card-sub{margin:0 0 12px;color:var(--muted);font-size:12.5px}
 .chart-box{position:relative;height:260px}
-.chart-box canvas{margin:0 auto}
+.chart-box canvas{width:100%!important;height:100%!important;display:block}
 .tabla-wrap{overflow:auto;max-height:560px;border:1px solid var(--line);border-radius:12px}
 table{border-collapse:collapse;width:100%;font-size:12.5px;background:#fff}
 thead th{position:sticky;top:0;background:#f8fafc;text-align:left;padding:9px 10px;font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:#475569;border-bottom:1px solid var(--line);white-space:nowrap;z-index:1}
@@ -495,6 +495,7 @@ tbody tr:hover{background:#f8fbff}
 .t-all td:nth-child(8),.t-all td:nth-child(9){width:98px}
 .t-all td:nth-child(11){width:112px}
 .t-datos td,.t-datos th{white-space:normal}
+.t-datos td:first-child{white-space:nowrap}
 .vacio{color:var(--muted);font-size:13px}
 .lista-obs{margin:0;padding-left:20px;font-size:13px;color:#374151}
 .lista-obs li{margin-bottom:4px}
