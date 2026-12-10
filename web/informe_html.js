@@ -8,7 +8,8 @@
 import {
   metrics, detectarAnio, money, mm, pct, num, fechaAR, corta,
   ETIQUETA_ESTADO, COLOR_ESTADO, COLOR_TIPO, PALETA, MESES,
-  distOrdenado, estadoOrdenado, CATEGORIAS, CATEGORIAS_INVERSION, CATEGORIA_COLOR, CATEGORIA_DETALLE,
+  distOrdenado, estadoOrdenado, CATEGORIAS, CATEGORIAS_INVERSION, GRUPOS, GRUPO_COLOR,
+  CATEGORIA_COLOR, CATEGORIA_DETALLE, CAT_LABEL,
   categoria, motivoCorto,
 } from "./metrics.js";
 
@@ -365,8 +366,22 @@ export function buildInforme(rows, meta, titulo, opciones = {}) {
     .filter((c) => m.porCategoria[c])
     .map((c) => [c, m.porCategoria[c]]);
   addChart("chTipo", donaConValores(
-    cats.map(([k]) => k), cats.map(([, v]) => v.n),
+    cats.map(([k]) => CAT_LABEL[k] || k), cats.map(([, v]) => v.n),
     cats.map(([k]) => CATEGORIA_COLOR[k] || "#94a3b8"), m.n));
+
+  // Inversión vs. mandatorias y Secretaría de Energía (comparación directa).
+  const grupos = GRUPOS.filter((g) => m.porGrupo && m.porGrupo[g]).map((g) => [g, m.porGrupo[g]]);
+  addChart("chGrupo", donaConValores(
+    grupos.map(([k]) => k), grupos.map(([, v]) => v.n),
+    grupos.map(([k]) => GRUPO_COLOR[k] || "#94a3b8"), m.n));
+  const filasGrupo = grupos.map(([k, v]) => [
+    `<span class="chip" style="background:${GRUPO_COLOR[k] || "#adb5bd"}">${esc(k)}</span>`,
+    num(v.n), pct(v.n / m.n * 100), money(v.of), pct(v.of / m.totOf * 100),
+    money(v.adj || null), pct(media(v.ahorros)),
+  ]);
+  const tablaGrupo = tabla(["Grupo", "Obras", "% obras", "Monto oficial", "% monto",
+    "Monto adjudicado", "Ahorro medio"], filasGrupo, "t-datos",
+    { 1: "num", 2: "num", 3: "num", 4: "num", 5: "num", 6: "num" });
   // Inversión por distrito, separando limpieza de traza, podas y mantenimiento.
   const matInv = {};
   rows.forEach((r) => {
@@ -562,11 +577,15 @@ export function buildInforme(rows, meta, titulo, opciones = {}) {
   </div>
 
   <h2 class="sec">5 · Evolución y composición</h2>
+  ${card("Inversión vs. mandatorias y Secretaría de Energía",
+    `<div class="chart-box alto"><canvas id="chGrupo"></canvas></div><div class="sep"></div>${tablaGrupo}`,
+    "La inversión (obras pedidas por Distribución, Dist. o ENERSA, incluidas las de "
+    + "mantenimiento) se compara con las mandatorias y las de la Secretaría de Energía.")}
   ${card("Obras cargadas por mes", `<div class="chart-box"><canvas id="chMes"></canvas></div>`,
     "Según la fecha de carga del expediente.")}
   <div class="grid g2">
     ${card("Categoría de las obras", `<div class="chart-box alto"><canvas id="chTipo"></canvas></div>`,
-    `Inversión (${CATEGORIA_DETALLE["Inversión"]}), separada en limpieza de traza, podas y mantenimiento; más mandatorias y Secretaría de Energía.`)}
+    `Inversión separada en mantenimiento (código o N° de proy. con MTTO), podas y limpieza de traza (sin otras tareas), más mandatorias y Secretaría de Energía.`)}
     ${card("Inversión por distrito", `<div class="chart-box"><canvas id="chCatDist"></canvas></div>`,
     "Cantidad de obras de inversión en cada distrito, separando limpieza de traza, podas y mantenimiento.")}
   </div>
