@@ -37,12 +37,16 @@ const cmTw = (cm) => Math.round(cm * 567);   // twips
 
 /* --------------------------------------------------------------- gráficos */
 /** Dibuja un gráfico con Chart.js fuera de pantalla y devuelve el PNG (Uint8Array). */
-function chartPNG(cfg, anchoPx, altoPx) {
+function chartPNG(cfg, anchoPx, altoPx, dibujarDespues = null) {
   const canvas = document.createElement("canvas");
   canvas.width = anchoPx;
   canvas.height = altoPx;
   const chart = new window.Chart(canvas, {
     ...cfg,
+    plugins: dibujarDespues ? [{
+      id: "etiquetasPropias",
+      afterDatasetsDraw(c) { dibujarDespues(c, canvas); },
+    }] : (cfg.plugins || []),
     options: {
       ...cfg.options,
       responsive: false,
@@ -64,8 +68,25 @@ function chartPNG(cfg, anchoPx, altoPx) {
 }
 
 const grafBarrasH = (items, formador = null, anchoCm = ANCHO_V) => {
+  const conEtiquetas = items.some((i) => i.texto);
+  const mayor = Math.max(...items.map((i) => Math.abs(i.value) || 0), 1);
   const px = Math.round(anchoCm / 2.54 * 96);
   const alto = Math.max(120, items.length * 34 + 46);
+  const dibujar = (chart) => {
+    const ctx = chart.ctx;
+    const escala = chart.scales.x;
+    ctx.save();
+    ctx.textBaseline = "middle";
+    ctx.textAlign = "left";
+    ctx.font = "700 11.5px system-ui, sans-serif";
+    ctx.fillStyle = "#1c2333";
+    const barras = chart.getDatasetMeta(0).data;
+    items.forEach((item, k) => {
+      if (!item.texto || !barras[k]) return;
+      ctx.fillText(item.texto, escala.getPixelForValue(item.value) + 8, barras[k].y);
+    });
+    ctx.restore();
+  };
   return chartPNG({
     type: "bar",
     data: {
@@ -79,6 +100,7 @@ const grafBarrasH = (items, formador = null, anchoCm = ANCHO_V) => {
         x: {
           display: !!formador,
           beginAtZero: true,
+          suggestedMax: conEtiquetas ? mayor * 1.35 : undefined,
           ticks: { font: { size: 9 }, color: "#6B7280", maxTicksLimit: 5, callback: formador || undefined },
           grid: { color: "#EEF1F6" },
         },
@@ -86,7 +108,7 @@ const grafBarrasH = (items, formador = null, anchoCm = ANCHO_V) => {
       },
       plugins: { tooltip: { enabled: false } },
     },
-  }, px, alto);
+  }, px, alto, conEtiquetas ? dibujar : null);
 };
 
 /**
@@ -120,27 +142,40 @@ const grafDona = (items, opciones = {}) => {
           labels: { boxWidth: 11, boxHeight: 11, padding: 9, font: { size: 10.5 }, color: "#374151" },
         },
         tooltip: { enabled: false },
-        // Rótulos: cantidad + porcentaje sobre cada porción.
-        datalabels: {
-          display: (ctx) => ctx.dataset.data[ctx.dataIndex] > 0,
-          color: "#fff",
-          font: { size: 10.5, weight: "700" },
-          textAlign: "center",
-          formatter: (value, ctx) => {
-            const etiqueta = String(ctx.chart.data.labels[ctx.dataIndex] || "");
-            const p = total ? (value / total * 100) : 0;
-            const pctTxt = p >= 10 ? p.toFixed(0) + " %" : p.toFixed(1) + " %";
-            // en porciones chicas el texto no entra: va afuera y en gris
-            const dentro = p >= 8;
-            return dentro ? `${etiqueta}\n${pctTxt}` : `${pctTxt}`;
-          },
-          anchor: "center",
-          align: "center",
-          clamp: true,
-        },
       },
     },
-  }, Math.round(anchoCm / 2.54 * 96), alto);
+  }, Math.round(anchoCm / 2.54 * 96), alto, (chart) => {
+    // Valor y porcentaje en cada porción (dibujo propio, sin plugins externos).
+    const { ctx } = chart;
+    const meta = chart.getDatasetMeta(0);
+    ctx.save();
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    meta.data.forEach((arco, i) => {
+      const valor = chart.data.datasets[0].data[i];
+      if (!valor) return;
+      const p = valor / total * 100;
+      const ang = (arco.startAngle + arco.endAngle) / 2;
+      if (p >= 8) {
+        const r = (arco.innerRadius + arco.outerRadius) / 2;
+        const x = arco.x + Math.cos(ang) * r;
+        const y = arco.y + Math.sin(ang) * r;
+        ctx.fillStyle = "#fff";
+        ctx.font = "700 13px system-ui, sans-serif";
+        ctx.fillText(num(valor), x, y - 8);
+        ctx.font = "600 10.5px system-ui, sans-serif";
+        ctx.fillText(pct(p, p >= 10 ? 0 : 1), x, y + 8);
+      } else {
+        const r = arco.outerRadius + 22;
+        const x = arco.x + Math.cos(ang) * r;
+        const y = arco.y + Math.sin(ang) * r;
+        ctx.fillStyle = "#475569";
+        ctx.font = "700 10px system-ui, sans-serif";
+        ctx.fillText(`${num(valor)} · ${pct(p, 1)}`, x, y);
+      }
+    });
+    ctx.restore();
+  });
 };
 
 /** Tramos de ahorro: barras verticales con la cantidad sobre cada barra. */
@@ -158,16 +193,24 @@ const grafTramos = (tramos, anchoCm = ANCHO_V) => {
         x: { ticks: { font: { size: 9.5 }, color: "#374151" }, grid: { display: false } },
         y: { beginAtZero: true, ticks: { precision: 0, font: { size: 9 }, color: "#6B7280" }, grid: { color: "#EEF1F6" } },
       },
-      plugins: {
-        tooltip: { enabled: false },
-        datalabels: {
-          anchor: "end", align: "top", offset: 2,
-          color: "#1C2333", font: { size: 10.5, weight: "700" },
-          formatter: (v) => (v ? String(v) : ""),
-        },
-      },
+      plugins: { tooltip: { enabled: false } },
     },
-  }, px, Math.round(px * 0.40));
+  }, px, Math.round(px * 0.40), (chart) => {
+    // Cantidad sobre cada barra (sin depender de plugins externos).
+    const { ctx } = chart;
+    const meta = chart.getDatasetMeta(0);
+    ctx.save();
+    ctx.textAlign = "center";
+    ctx.textBaseline = "bottom";
+    ctx.font = "700 13px system-ui, sans-serif";
+    ctx.fillStyle = "#1c2333";
+    meta.data.forEach((barra, i) => {
+      const v = chart.data.datasets[0].data[i];
+      if (!v) return;
+      ctx.fillText(num(v), barra.x, barra.y - 8);
+    });
+    ctx.restore();
+  });
 };
 
 const grafBarrasV = (items, anchoCm = ANCHO_V) => {
@@ -189,27 +232,42 @@ const grafBarrasV = (items, anchoCm = ANCHO_V) => {
 
 const grafComparacion = (oficial, adjudicado) => {
   const px = Math.round(ANCHO_V / 2.54 * 96);
+  const valores = [oficial, adjudicado, oficial - adjudicado];
+  const textos = valores.map((v) => "$ " + mm(v));
+  const dibujar = (chart) => {
+    const ctx = chart.ctx;
+    const escala = chart.scales.x;
+    const barras = chart.getDatasetMeta(0).data;
+    ctx.save();
+    ctx.textBaseline = "middle";
+    ctx.textAlign = "left";
+    ctx.font = "700 12px system-ui, sans-serif";
+    ctx.fillStyle = "#1c2333";
+    barras.forEach((barra, k) => {
+      ctx.fillText(textos[k], escala.getPixelForValue(valores[k]) + 8, barra.y);
+    });
+    ctx.restore();
+  };
   return chartPNG({
     type: "bar",
     data: {
       labels: ["Monto oficial", "Monto adjudicado", "Ahorro"],
-      datasets: [{
-        data: [oficial, adjudicado, oficial - adjudicado],
-        backgroundColor: ["#6F42C1", "#198754", "#FD7E14"], borderRadius: 5,
-      }],
+      datasets: [{ data: valores, backgroundColor: ["#6F42C1", "#198754", "#FD7E14"], borderRadius: 5 }],
     },
     options: {
       indexAxis: "y",
       scales: {
         x: {
           display: true, beginAtZero: true,
+          suggestedMax: Math.max(...valores) * 1.25,
           ticks: { font: { size: 9 }, color: "#6B7280", maxTicksLimit: 4, callback: (v) => "$ " + mm(v) },
           grid: { color: "#EEF1F6" },
         },
         y: { ticks: { font: { size: 11 }, color: "#374151" }, grid: { display: false } },
       },
+      plugins: { tooltip: { enabled: false } },
     },
-  }, px, 150);
+  }, px, 150, dibujar);
 };
 
 /* ------------------------------------------------------------- Word utils */
@@ -529,7 +587,7 @@ export async function buildDocx(rows, meta, opciones = {}) {
   cuerpo.push(notaFigura("Los porcentajes de ahorro se calculan sólo sobre obras con monto adjudicado."));
 
   const porOf = [...dist].sort((a, b) => b[1].of - a[1].of);
-  cuerpo.push(imagen(grafBarrasH(porOf.map(([k, v], i) => ({ label: k, value: v.of, color: PALETA[i % PALETA.length] })), (v) => "$ " + mm(v)), 16, Math.max(2.0, 0.62 * porOf.length + 1.0)));
+  cuerpo.push(imagen(grafBarrasH(porOf.map(([k, v], i) => ({ label: k, value: v.of, color: PALETA[i % PALETA.length], texto: "$ " + mm(v.of) })), (v) => "$ " + mm(v)), 16, Math.max(2.0, 0.62 * porOf.length + 1.0)));
   cuerpo.push(notaFigura("Figura 2. Importe licitado acumulado en cada distrito."));
 
   // 3 · Estados
@@ -581,7 +639,7 @@ export async function buildDocx(rows, meta, opciones = {}) {
   const ahorroDist = Object.entries(m.porDistrito)
     .map(([k, v]) => ({ label: k, value: Math.abs(media(v.ahorros) || 0), color: "#198754", txt: pct(media(v.ahorros)) }))
     .sort((a, b) => b.value - a.value);
-  cuerpo.push(imagen(grafBarrasH(ahorroDist, (v) => pct(v, 0)), 16, Math.max(2.0, 0.62 * ahorroDist.length + 1.0)));
+  cuerpo.push(imagen(grafBarrasH(ahorroDist.map((d) => ({ ...d, texto: d.txt || pct(d.value) })), (v) => pct(v, 0)), 16, Math.max(2.0, 0.62 * ahorroDist.length + 1.0)));
   cuerpo.push(notaFigura("Figura 5. Promedio de (oficial − adjudicado) / oficial por distrito."));
 
   cuerpo.push(subtitulo("Mayores desvíos (negativo = adjudicado por encima del oficial)"));
@@ -616,6 +674,7 @@ export async function buildDocx(rows, meta, opciones = {}) {
     cuerpo.push(notaFigura("El ahorro acumulado es la suma de (oficial − adjudicado) de las obras de la empresa."));
     cuerpo.push(imagen(grafBarrasH(m.rankingAhorro.slice(0, 10).map((r, i) => ({
       label: `${r.contratista}`, value: Math.abs(r.ahorro), color: PALETA[i % PALETA.length],
+      texto: pct(r.ahorro),
     })), (v) => pct(v, 0)), 16, Math.max(2.6, 0.62 * Math.min(10, m.rankingAhorro.length) + 0.9)));
     cuerpo.push(notaFigura("Figura 6b. Ahorro promedio por empresa respecto del precio oficial."));
   } else {
@@ -626,7 +685,7 @@ export async function buildDocx(rows, meta, opciones = {}) {
   // 5 · Contratistas
   cuerpo.push(seccion("5", "Contratistas"));
   const porMonto = Object.entries(m.porContratista).sort((a, b) => b[1].adj - a[1].adj).slice(0, 10);
-  cuerpo.push(imagen(grafBarrasH(porMonto.map(([k, v], i) => ({ label: k, value: v.adj, color: PALETA[i % PALETA.length] })), (v) => "$ " + mm(v)),
+  cuerpo.push(imagen(grafBarrasH(porMonto.map(([k, v], i) => ({ label: k, value: v.adj, color: PALETA[i % PALETA.length], texto: "$ " + mm(v.adj) })), (v) => "$ " + mm(v)),
     16, Math.max(2.6, 0.62 * porMonto.length + 0.9)));
   cuerpo.push(notaFigura(`Figura 7. ${m.nContratistas} contratistas identificados en el listado.`));
   cuerpo.push(tabla(["Contratista", "Obras", "Monto adjudicado", "% del total", "Ahorro medio"],
