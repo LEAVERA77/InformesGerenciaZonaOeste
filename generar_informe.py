@@ -58,38 +58,69 @@ COLOR_ESTADO = {
 
 # --- Categorías de obra ------------------------------------------------------
 # Se deducen de «Solicitado por» y «Descripción» (ver `categoria()`).
-CATEGORIAS = ["Inversión", "Limpieza de traza", "Podas", "Mantenimiento",
-              "Obra mandatoria", "Secretaría de Energía"]
+CATEGORIAS = ["Inversión", "Inversión · mantenimiento", "Inversión · podas",
+              "Inversión · limpieza de traza", "Obra mandatoria", "Secretaría de Energía"]
+
+# Categorías que forman parte de la inversión (grupo «Inversión»).
+CATEGORIAS_INVERSION = ["Inversión", "Inversión · mantenimiento",
+                        "Inversión · podas", "Inversión · limpieza de traza"]
+
+GRUPOS = ["Inversión", "Obra mandatoria", "Secretaría de Energía"]
+
+GRUPO_COLOR = {
+    "Inversión": "#0d6efd",
+    "Obra mandatoria": "#6f42c1",
+    "Secretaría de Energía": "#fd7e14",
+}
 
 CATEGORIA_COLOR = {
     "Inversión": "#0d6efd",
-    "Limpieza de traza": "#0f766e",
-    "Podas": "#20c997",
-    "Mantenimiento": "#65a30d",
+    "Inversión · mantenimiento": "#65a30d",
+    "Inversión · podas": "#20c997",
+    "Inversión · limpieza de traza": "#0f766e",
     "Obra mandatoria": "#6f42c1",
     "Secretaría de Energía": "#fd7e14",
 }
 
 CATEGORIA_DETALLE = {
-    "Inversión": "Obras de distribución pedidas por Energía (Distribución / ENERSA / Dist.)",
-    "Limpieza de traza": "Inversión: limpieza bajo la traza de líneas",
-    "Podas": "Inversión: poda de árboles, sin obras anexas",
-    "Mantenimiento": "Inversión: mantenimiento de redes (MMTO)",
+    "Inversión": "Inversión: obras pedidas por Distribución / ENERSA / Dist. que no son mantenimiento, poda ni limpieza",
+    "Inversión · mantenimiento": "Inversión de mantenimiento (código o N° de proy. con MTTO)",
+    "Inversión · podas": "Inversión: poda de árboles, sin otras tareas en la descripción",
+    "Inversión · limpieza de traza": "Inversión: limpieza bajo la traza de líneas, sin otras tareas",
     "Obra mandatoria": "Pedidas por un cliente y pagadas por el cliente",
-    "Secretaría de Energía": "Pedidas por la Secretaría de Energía",
+    "Secretaría de Energía": "Pedidas por la Secretaría de Energía (Secretaría / SE)",
 }
 
 # Palabras que indican otros trabajos además de poda/limpieza: en ese caso la
 # obra NO es una poda pura (no se mezclan las podas con obras anexas).
 OTRAS_TAREAS = re.compile(
-    r"montaje|construccion|instalacion|columna|poste|reemplazo|remodelacion|"
-    r"normalizacion|setd|setr|acometida|reconect|extension|refuerzo|cambio|l\.?a\.?p")
+    r"montaje|remodelacion|cambio|construccion|refuerzo|reemplazo|instalacion|"
+    r"columna|poste|setd|setr|acometida|reconect|extension|normalizacion")
 
 
 def norm(s: str | None) -> str:
     """Minúsculas y sin acentos, para comparar textos del listado."""
     t = unicodedata.normalize("NFD", str(s or ""))
     return "".join(c for c in t if unicodedata.category(c) != "Mn").lower()
+
+
+def grupo(r: dict) -> str:
+    """Grupo de la obra: Inversión, Obra mandatoria o Secretaría de Energía."""
+    sp = norm(r.get("solicitado_por"))
+    if re.search(r"secretaria|sec\.?\s*de\s*energia|^se[-\s–]", sp):
+        return "Secretaría de Energía"
+    if not re.search(r"distribucion|enersa|\bdist\.", sp):
+        return "Obra mandatoria"
+    return "Inversión"
+
+
+def es_mantenimiento(r: dict) -> bool:
+    """Mantenimiento: código MMTO (o MMxx) o «MTTO» en el N° de proyecto."""
+    cod = str(r.get("codigo") or "").strip().upper()
+    if cod.startswith("MM"):
+        return True
+    return bool(re.search(r"mtto", norm(r.get("nproy")), re.I)
+                or re.search(r"mtto", norm(r.get("tipo")), re.I))
 
 
 def categoria(r: dict) -> str:
@@ -101,20 +132,43 @@ def categoria(r: dict) -> str:
       Dentro de inversión se separan Limpieza de traza, Podas y Mantenimiento.
     · Obra mandatoria: el resto (nombres propios de clientes).
     """
-    sp = norm(r.get("solicitado_por"))
+    g = grupo(r)
+    if g != "Inversión":
+        return g
     de = norm(r.get("descripcion"))
-    if re.search(r"secretaria|sec\.?\s*de\s*energia|^se[-\s–]", sp):
-        return "Secretaría de Energía"
-    inversion = bool(re.search(r"distribucion|enersa|\bdist\.", sp))
-    if not inversion:
-        return "Obra mandatoria"
-    if "limpieza" in de and not OTRAS_TAREAS.search(de):
-        return "Limpieza de traza"
-    if re.search(r"\bpoda", de) and not OTRAS_TAREAS.search(de):
-        return "Podas"
-    if r.get("codigo") == "MMTO" or r.get("tipo") == "Mantenimiento":
-        return "Mantenimiento"
+    # Las podas y limpiezas de traza puras (sin otras tareas) se informan
+    # aparte, aunque vengan cargadas como mantenimiento (MMTO).
+    poda_pura = bool(re.search(r"\bpoda", de)) and not OTRAS_TAREAS.search(de)
+    limpieza_pura = "limpieza" in de and not OTRAS_TAREAS.search(de)
+    if limpieza_pura:
+        return "Inversión · limpieza de traza"
+    if poda_pura:
+        return "Inversión · podas"
+    if es_mantenimiento(r):
+        return "Inversión · mantenimiento"
     return "Inversión"
+
+
+def cat_label(k: str) -> str:
+    """Etiqueta corta para las categorías en los gráficos."""
+    return {
+        "Inversión": "Inversión",
+        "Inversión · mantenimiento": "Mtto.",
+        "Inversión · podas": "Podas",
+        "Inversión · limpieza de traza": "Limpieza",
+        "Obra mandatoria": "Mandatoria",
+        "Secretaría de Energía": "Sec. Energía",
+    }.get(k, k)
+
+
+def inv_label(k: str) -> str:
+    """Etiqueta corta de las categorías de inversión."""
+    return {
+        "Inversión": "Inversión (obras)",
+        "Inversión · mantenimiento": "Mantenimiento",
+        "Inversión · podas": "Podas",
+        "Inversión · limpieza de traza": "Limpieza de traza",
+    }.get(k, k)
 
 
 def motivo_corto(obs: str | None) -> str:
@@ -309,6 +363,20 @@ def metrics(rows: list[dict]) -> dict[str, Any]:
                 c["ahorros"].append(
                     (r["monto_oficial"] - r["monto_adjudicado"]) / r["monto_oficial"] * 100)
 
+    # --- grupo (Inversión / mandatorias / Secretaría) ---
+    por_grupo: dict[str, dict] = defaultdict(
+        lambda: {"n": 0, "of": 0.0, "adj": 0.0, "n_adj": 0, "ahorros": []})
+    for r in rows:
+        gg = por_grupo[grupo(r)]
+        gg["n"] += 1
+        gg["of"] += r.get("monto_oficial") or 0
+        if r.get("monto_adjudicado") is not None:
+            gg["adj"] += r["monto_adjudicado"]
+            gg["n_adj"] += 1
+            if r.get("monto_oficial"):
+                gg["ahorros"].append(
+                    (r["monto_oficial"] - r["monto_adjudicado"]) / r["monto_oficial"] * 100)
+
     # --- tipo ---
     por_tipo: dict[str, dict] = defaultdict(lambda: {"n": 0, "of": 0.0, "adj": 0.0})
     for r in rows:
@@ -343,6 +411,7 @@ def metrics(rows: list[dict]) -> dict[str, Any]:
         "por_mes": por_mes,
         "por_tipo": por_tipo,
         "por_categoria": por_categoria,
+        "por_grupo": por_grupo,
         "plazos": plazos,
         "plazo_medio": statistics.mean(plazos) if plazos else None,
         "plazo_mediano": statistics.median(plazos) if plazos else None,
@@ -775,12 +844,38 @@ def build_html(rows: list[dict], meta: dict, titulo: str) -> str:
 
     # ---------------- 6. Categoría de obra ----------------
     cats = [(k, m["por_categoria"][k]) for k in CATEGORIAS if k in m["por_categoria"]]
-    items_cat = [(k, v["n"], CATEGORIA_COLOR.get(k, "#adb5bd")) for k, v in cats]
-    n_inv = sum(v["n"] for k, v in cats if k in
-                ("Inversión", "Limpieza de traza", "Podas", "Mantenimiento"))
+    items_cat = [(cat_label(k), v["n"], CATEGORIA_COLOR.get(k, "#adb5bd")) for k, v in cats]
+    n_inv = sum(v["n"] for k, v in cats if k in CATEGORIAS_INVERSION)
     donut_cat = svg_donut(items_cat, centro=str(n_inv), sub="de inversión", barras=True)
     ley_cat = leyenda([(c, f"{k}", f"{v['n']} obras · $ {mm(v['of'])}")
                        for (k, v), (_, _, c) in zip(cats, items_cat)])
+
+    # Inversión vs. resto: dona por grupo + tabla (la forma más directa de
+    # comparar mantenimiento/inversión con mandatorias y Secretaría).
+    grupos = [(k, m["por_grupo"][k]) for k in GRUPOS if k in m["por_grupo"]]
+    items_gr = [(k, v["n"], GRUPO_COLOR.get(k, "#adb5bd")) for k, v in grupos]
+    donut_grupo = svg_donut(items_gr, centro=str(m["n"]), sub="obras",
+                            barras=True)
+    filas_gr = [[
+        f'<span class="chip" style="background:{GRUPO_COLOR.get(k, "#adb5bd")}">{esc(k)}</span>',
+        str(v["n"]), pct(share(v["n"], m["n"])), money(v["of"]),
+        pct(share(v["of"], m["tot_of"])), money(v["adj"] or None),
+        pct(statistics.mean(v["ahorros"]) if v["ahorros"] else None),
+    ] for k, v in grupos]
+    tabla_grupo = tabla(["Grupo", "Obras", "% obras", "Monto oficial", "% monto",
+                         "Monto adjudicado", "Ahorro medio"], filas_gr, "t-datos",
+                        {1: "num", 2: "num", 3: "num", 4: "num", 5: "num", 6: "num"})
+    # Inversión por distrito, separando mantenimiento, podas y limpieza.
+    mat_inv = Counter((categoria(r), r["distrito"]) for r in rows)
+    grupo_ley = leyenda([(c, k, f"{v['n']} obras · $ {mm(v['of'])}")
+                         for (k, v), (_, _, c) in zip(grupos, items_gr)])
+    filas_inv = [[inv_label(k)]
+                 + [str(mat_inv.get((k, d), 0) or "—") for d, _ in dist]
+                 + [str(m["por_categoria"][k]["n"]) if k in m["por_categoria"] else "0"]
+                 for k in CATEGORIAS_INVERSION]
+    tabla_inv = tabla(["Inversión"] + [d for d, _ in dist] + ["Total"],
+                      filas_inv, "t-datos",
+                      {i: "num" for i in range(1, len(dist) + 2)})
     filas_cat = [[
         f'<span class="chip" style="background:{CATEGORIA_COLOR.get(k, "#adb5bd")}">{esc(k)}</span>',
         str(v["n"]), pct(share(v["n"], m["n"])), money(v["of"]),
@@ -792,11 +887,11 @@ def build_html(rows: list[dict], meta: dict, titulo: str) -> str:
                        "Monto adjudicado", "Ahorro medio"], filas_cat, "t-datos",
                       {1: "num", 2: "num", 3: "num", 4: "num", 5: "num", 6: "num"})
     barras_cat = svg_barras(
-        [(k, v["of"], "#6f42c1", money(v["of"])) for k, v in cats], ancho=620)
+        [(cat_label(k), v["of"], "#6f42c1", money(v["of"])) for k, v in cats], ancho=620)
 
     # matriz categoría × distrito
     mat_cat = Counter((categoria(r), r["distrito"]) for r in rows)
-    filas_cat_dist = [[f"<strong>{esc(k)}</strong>"]
+    filas_cat_dist = [[f"<strong>{esc(cat_label(k))}</strong>"]
                       + [str(mat_cat.get((k, d), 0) or "—") for d, _ in dist]
                       + [f"<strong>{v['n']}</strong>"]
                       for k, v in cats]
@@ -1104,12 +1199,16 @@ def build_html(rows: list[dict], meta: dict, titulo: str) -> str:
   {card("Obras cargadas por mes", barras_mes,
         f"Según la fecha de carga del expediente. Pico: {max(items_mes, key=lambda x: x[1])[0]} con "
         f"{max(items_mes, key=lambda x: x[1])[1]} obras." if items_mes else "")}
+  {card("Inversión vs. mandatorias y Secretaría de Energía",
+        f'<div class="grid g-donut">{donut_grupo}{grupo_ley}</div>' + tabla_grupo,
+        "La inversión (obras de distribución, incluidas las de mantenimiento) "
+        "se compara con las mandatorias y las de la Secretaría de Energía.")}
   <div class="grid g2">
     {card("Categoría de las obras",
           f'<div class="grid g-donut">{donut_cat}{ley_cat}</div>',
-          "Inversión (pedidas por Distribución / ENERSA / Dist.), separada en limpieza de "
-          "traza, podas y mantenimiento, más las mandatorias (clientes) y las de la "
-          "Secretaría de Energía.")}
+          "Inversión (pedidas por Distribución / ENERSA / Dist.), separada en "
+          "mantenimiento, podas y limpieza de traza, más las mandatorias (clientes) "
+          "y las de la Secretaría de Energía.")}
     {card("Plazos de ejecución",
           f'<div class="grid g3" style="gap:10px">'
           f'{kpi("Plazo medio", f"{m['plazo_medio']:.0f} d" if m["plazo_medio"] else "—", "inicio → fin", "#17a2b8")}'
@@ -1129,7 +1228,8 @@ def build_html(rows: list[dict], meta: dict, titulo: str) -> str:
           "Cantidad, participación, montos y ahorro medio de cada categoría.")}
   </div>
   {card("Categoría por distrito", tabla_cat_dist,
-        "Cantidad de sub-obras de cada categoría en cada distrito.")}
+        "Cantidad de sub-obras de cada categoría en cada distrito: el mantenimiento, "
+        "las podas y las limpiezas de traza se cuentan por separado.")}
 
   <h2 class="sec">6 · Obras más relevantes por monto</h2>
   {card("Top 12 obras por monto oficial", tabla_top, "Ordenadas por importe oficial.")}

@@ -12,7 +12,8 @@
 import {
   money, mm, pct, num, fechaAR, corta, metrics, detectarAnio,
   ETIQUETA_ESTADO, COLOR_ESTADO, COLOR_TIPO, PALETA, MESES,
-  CATEGORIAS, CATEGORIA_COLOR, categoria, motivoCorto,
+  CATEGORIAS, CATEGORIAS_INVERSION, GRUPOS, GRUPO_COLOR, CATEGORIA_COLOR, CAT_LABEL,
+  categoria, grupo, motivoCorto,
   distOrdenado, estadoOrdenado,
 } from "./metrics.js";
 
@@ -715,20 +716,33 @@ export async function buildDocx(rows, meta, opciones = {}) {
   cuerpo.push(subtitulo("Categoría de las obras"));
   cuerpo.push(parrafo(
     "Se clasifican según la columna «Solicitado por»: las pedidas por Distribución / ENERSA / Dist. " +
-    "son de inversión y dentro de ellas se separan limpieza de traza, podas (sin otras tareas) y " +
-    "mantenimiento (MMTO); las pedidas por un cliente son mandatorias y las de la Secretaría de " +
-    "Energía se informan aparte.", { size: 10, after: 100 }));
-  cuerpo.push(imagen(grafDona(cats.map(([k, v]) => ({ label: k, value: v.n, color: CATEGORIA_COLOR[k] || "#ADB5BD" })),
+    "son de inversión y dentro de ellas se separan mantenimiento (código o N° de proy. con MTTO), " +
+    "podas y limpieza de traza (sin otras tareas: montaje, remodelación, cambio, construcción, " +
+    "refuerzo); las pedidas por un cliente son mandatorias y las de la Secretaría de Energía se " +
+    "informan aparte.", { size: 10, after: 100 }));
+  cuerpo.push(imagen(grafDona(cats.map(([k, v]) => ({ label: CAT_LABEL[k] || k, value: v.n, color: CATEGORIA_COLOR[k] || "#ADB5BD" })),
     { anchoCm: 12.0 }), 12.0, 9.2));
   cuerpo.push(notaFigura("Figura 8. Composición de las obras por categoría."));
   cuerpo.push(imagen(grafBarrasH(cats.map(([k, v]) => ({
-    label: k, value: v.of, color: "#6F42C1", texto: "$ " + mm(v.of),
+    label: CAT_LABEL[k] || k, value: v.of, color: "#6F42C1", texto: "$ " + mm(v.of),
   })), (v) => "$ " + mm(v)), 16, Math.max(2.2, 0.55 * cats.length + 1.0)));
   cuerpo.push(notaFigura("Figura 8b. Monto oficial por categoría de obra."));
+
+  // Inversión vs. mandatorias y Secretaría de Energía
+  const grupos = GRUPOS.filter((g) => m.porGrupo && m.porGrupo[g]).map((g) => [g, m.porGrupo[g]]);
+  if (grupos.length) {
+    cuerpo.push(imagen(grafDona(grupos.map(([k, v]) => ({ label: k, value: v.n, color: GRUPO_COLOR[k] || "#ADB5BD" })),
+      { anchoCm: 11.0 }), 11.0, 8.4));
+    cuerpo.push(notaFigura("Figura 8c. Inversión (incluido mantenimiento) frente a mandatorias y Secretaría de Energía."));
+    cuerpo.push(tabla(["Grupo", "Obras", "% obras", "Monto oficial", "% monto", "Monto adjudicado", "Ahorro medio"],
+      grupos.map(([k, v]) => [k, num(v.n), pct(v.n / m.n * 100), money(v.of), pct(v.of / m.totOf * 100),
+        v.adj ? money(v.adj) : "—", pct(media(v.ahorros))]),
+      [2.7, 1.6, 1.7, 2.9, 1.6, 3.3, 2.2], ["l", "r", "r", "r", "r", "r", "r"], 8.5, 26));
+  }
   cuerpo.push(tabla(["Categoría", "Obras", "% obras", "Monto oficial", "% monto", "Monto adjudicado", "Ahorro medio"],
-    cats.map(([k, v]) => [k, num(v.n), pct(v.n / m.n * 100), money(v.of), pct(v.of / m.totOf * 100),
+    cats.map(([k, v]) => [CAT_LABEL[k] || k, num(v.n), pct(v.n / m.n * 100), money(v.of), pct(v.of / m.totOf * 100),
       v.adj ? money(v.adj) : "—", pct(media(v.ahorros))]),
-    [3.4, 1.4, 1.5, 2.9, 1.5, 3.5, 2.2], ["l", "r", "r", "r", "r", "r", "r"], 8.5, 26));
+    [2.7, 1.6, 1.7, 2.9, 1.6, 3.3, 2.2], ["l", "r", "r", "r", "r", "r", "r"], 8.5, 26));
   // Matriz categoría × distrito
   const distNombres = dist.map(([k]) => k);
   const matCat = {};
@@ -737,8 +751,8 @@ export async function buildDocx(rows, meta, opciones = {}) {
     matCat[k] = (matCat[k] || 0) + 1;
   });
   cuerpo.push(tabla(["Categoría", ...distNombres, "Total"],
-    cats.map(([c, v]) => [c, ...distNombres.map((d) => num(matCat[`${c}|${d}`] || 0)), num(v.n)]),
-    [4.6, ...distNombres.map(() => 72 / 10), 1.8], ["l", ...distNombres.map(() => "r"), "r"], 8.5, 24));
+    cats.map(([c, v]) => [CAT_LABEL[c] || c, ...distNombres.map((d) => num(matCat[`${c}|${d}`] || 0)), num(v.n)]),
+    [3.0, ...distNombres.map(() => 4.6), 2.2], ["l", ...distNombres.map(() => "r"), "r"], 8.5, 24));
 
   if (m.plazos.length) {
     cuerpo.push(subtitulo("Plazos de ejecución"));

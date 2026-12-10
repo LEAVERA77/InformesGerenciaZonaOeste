@@ -107,10 +107,13 @@ const PLUGIN_VALORES = function () {
         ctx.textBaseline = "middle";
         if (p >= 9) {
           ctx.fillStyle = "#fff";
+          ctx.font = "700 10.5px system-ui, sans-serif";
+          ctx.fillText(etiqueta.length > 16 ? etiqueta.slice(0, 15) + "…" : etiqueta,
+            pos.x, pos.y - (p >= 12 ? 17 : 13));
           ctx.font = "700 15px system-ui, sans-serif";
-          ctx.fillText(num(valor), pos.x, pos.y - 8);
+          ctx.fillText(num(valor), pos.x, pos.y - 2);
           ctx.font = "600 11.5px system-ui, sans-serif";
-          ctx.fillText(pct(p, p >= 10 ? 0 : 1), pos.x, pos.y + 9);
+          ctx.fillText(pct(p, p >= 10 ? 0 : 1), pos.x, pos.y + 15);
         } else {
           // porciones chicas: el porcentaje va afuera, en gris
           const ang = (arco.startAngle + arco.endAngle) / 2;

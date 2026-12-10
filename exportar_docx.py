@@ -61,8 +61,14 @@ COLOR_ESTADO = G.COLOR_ESTADO
 ETIQUETA_ESTADO = G.ETIQUETA_ESTADO
 MESES = G.MESES
 CATEGORIAS = G.CATEGORIAS
+CATEGORIAS_INVERSION = G.CATEGORIAS_INVERSION
+GRUPOS = G.GRUPOS
+GRUPO_COLOR = G.GRUPO_COLOR
 CATEGORIA_COLOR = G.CATEGORIA_COLOR
+cat_label = G.cat_label
+inv_label = G.inv_label
 categoria = G.categoria
+grupo = G.grupo
 motivo_corto = G.motivo_corto
 share = G.share
 
@@ -972,34 +978,52 @@ def construir(rows: list[dict], meta: dict, anio: str | None = None,
     r.font.name = FUENTE
     imagen(doc, graf_dona(
         [(k, v["n"], CATEGORIA_COLOR.get(k, "#ADB5BD")) for k, v in cats],
-        str(sum(v["n"] for k, v in cats if k in
-                ("Inversión", "Limpieza de traza", "Podas", "Mantenimiento"))),
+        str(sum(v["n"] for k, v in cats if k in CATEGORIAS_INVERSION)),
         "de inversión", ancho=7.4), 11.5)
     nota(doc, "Figura 8. Composición de las obras por categoría.")
 
     imagen(doc, graf_barras_h(
-        [(k, v["of"], "#6F42C1", money(v["of"])) for k, v in cats], "", 17.0), 17.0)
+        [(cat_label(k), v["of"], "#6F42C1", money(v["of"])) for k, v in cats], "", 17.0), 17.0)
     nota(doc, "Figura 8b. Monto oficial por categoría de obra.")
 
     filas_cat = [[
-        k, str(v["n"]), pct(share(v["n"], m["n"])), money(v["of"]),
+        cat_label(k), str(v["n"]), pct(share(v["n"], m["n"])), money(v["of"]),
         pct(share(v["of"], m["tot_of"])), money(v["adj"] or None),
         pct(statistics.mean(v["ahorros"]) if v["ahorros"] else None),
     ] for k, v in cats]
     tabla_datos(doc, ["Categoría", "Obras", "% obras", "Monto oficial", "% monto",
                       "Monto adjudicado", "Ahorro medio"], filas_cat,
-                anchos=[3.3, 1.4, 1.5, 2.9, 1.5, 3.5, 2.2],
+                anchos=[2.7, 1.6, 1.7, 2.9, 1.6, 3.3, 2.2],
+                alinear=("left", "right", "right", "right", "right", "right", "right"))
+
+    # Inversión vs. mandatorias y Secretaría (comparación directa)
+    grupos = [(k, m["por_grupo"][k]) for k in GRUPOS if k in m["por_grupo"]]
+    imagen(doc, graf_dona(
+        [(k, v["n"], GRUPO_COLOR.get(k, "#ADB5BD")) for k, v in grupos],
+        str(m["n"]), "obras", ancho=7.0), 11.0)
+    nota(doc, "Figura 8c. Inversión (incluido mantenimiento) frente a mandatorias "
+              "y Secretaría de Energía.")
+    filas_gr = [[
+        k, str(v["n"]), pct(share(v["n"], m["n"])), money(v["of"]),
+        pct(share(v["of"], m["tot_of"])), money(v["adj"] or None),
+        pct(statistics.mean(v["ahorros"]) if v["ahorros"] else None),
+    ] for k, v in grupos]
+    tabla_datos(doc, ["Grupo", "Obras", "% obras", "Monto oficial", "% monto",
+                      "Monto adjudicado", "Ahorro medio"], filas_gr,
+                anchos=[2.7, 1.6, 1.7, 2.9, 1.6, 3.3, 2.2],
                 alinear=("left", "right", "right", "right", "right", "right", "right"))
 
     # Matriz categoría × distrito
     from collections import Counter as _C
     mat_cat = _C((G.categoria(r), r["distrito"]) for r in rows)
     dists = [k for k, _ in sorted(m["por_distrito"].items(), key=lambda kv: -kv[1]["n"])]
-    filas_mat = [[k] + [str(mat_cat.get((k, d), 0) or "—") for d in dists]
+    filas_mat = [[cat_label(k)] + [str(mat_cat.get((k, d), 0) or "—") for d in dists]
                  + [str(v["n"])] for k, v in cats]
     tabla_datos(doc, ["Categoría"] + dists + ["Total"], filas_mat,
                 anchos=[4.6] + [2.6] * len(dists) + [1.8],
                 alinear=("left",) + ("right",) * (len(dists) + 1))
+
+
 
     if m["plazos"]:
         subtitulo(doc, "Plazos de ejecución")

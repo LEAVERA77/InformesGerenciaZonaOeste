@@ -159,19 +159,26 @@ servidor.
 
 ## Clasificación de obras
 
-Cada sub-obra entra en una sola categoría, en este orden:
+Primero se agrupa por **«Solicitado por»** y después se abre la inversión:
+
+| Grupo | Regla |
+|---|---|
+| **Secretaría de Energía** | contiene *Secretaría*, *Sec. de Energía* o empieza con *SE* |
+| **Obra mandatoria** | nombre propio: la pide y la paga un cliente |
+| **Inversión** | contiene *Distribución*, *Dist.* o *ENERSA* |
+
+Dentro de la **Inversión** se separan cuatro categorías, para no mezclar el
+mantenimiento con las podas ni con las limpiezas de traza:
 
 | Categoría | Regla |
 |---|---|
-| **Secretaría de Energía** | «Solicitado por» contiene *Secretaría*, *Sec. de Energía* o empieza con *SE-* |
-| **Obra mandatoria** | «Solicitado por» es un nombre propio: la paga el cliente |
-| **Limpieza de traza** | Es de *inversión* y la descripción nombra *limpieza* sin otras tareas |
-| **Podas** | Es de *inversión* y la descripción nombra *poda/podas* sin otras tareas (así no se mezclan las podas con obras anexas) |
-| **Mantenimiento** | Es de *inversión* y el código es `MMTO` |
-| **Inversión (otras)** | Es de *inversión* (Solicitado por: Distribución, ENERSA o Dist.) y no cae en las anteriores |
+| **Inversión · mantenimiento** | el código es `MMTO`/`MMxx` o el **N° de proy.** dice `MTTO` |
+| **Inversión · podas** | la descripción dice *poda/podas* y **ninguna** de estas palabras: montaje, remodelación, cambio, construcción, refuerzo (tampoco reemplazo, instalación, postes, columnas, SETD, acometidas…) |
+| **Inversión · limpieza de traza** | la descripción dice *limpieza* sin esas otras tareas |
+| **Inversión** | el resto de las obras de distribución |
 
-«Otras tareas» = montaje, construcción, instalación, postes, columnas, SETD/SETR,
-acometidas, reconexiones, refuerzos, cambios o LAP.
+Las podas y limpiezas **puras** se informan aparte aunque vengan cargadas como
+mantenimiento: una poda de árboles nunca se cuenta como mantenimiento.
 
 ## Sobre la extracción (importante)
 
