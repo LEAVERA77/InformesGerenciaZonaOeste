@@ -112,7 +112,7 @@ docker run -p 8000:8000 informes-zow
 o paso por paso:
 
 ```bash
-python3 extractor/parse_pdf.py "datos/origen/Obras_Gerencia_Zona_Oeste_2026.pdf" -o datos
+python3 extractor/parse_pdf.py "datos/origen/Obras Gerencia Zona Oeste 2026.pdf" -o datos
 python3 generar_informe.py -i datos/obras.json -o informes/informe_zona_oeste.html
 python3 exportar_docx.py   -i datos/obras.json -o informes/informe_zona_oeste.docx
 ```
