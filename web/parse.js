@@ -264,12 +264,10 @@ function propagate(rows) {
     } else if (last.expte) {
       span.expte = last.expte;                       // fila de continuación
     }
-    // Distrito: se hereda hacia abajo, salvo cuando la fila tiene estado
-    // DEVUELTO y la celda quedó en blanco: ese blanco es el dato del listado.
-    const estadoFila = String(r._span?.estado || "").trim() ||
-      (r._own?.estado ? joinWords(r._own.estado) : "");
+    // Distrito: se hereda hacia abajo, salvo cuando la celda quedó en blanco:
+    // en el listado, un proyecto sin distrito asignado es un devuelto.
     const propio = r._own?.distrito ? joinWords(r._own.distrito).trim() : "";
-    if (/^devuelt/i.test(estadoFila) && !propio) {
+    if (!propio) {
       span._distrito = "";
       r._distritoVacio = true;
     } else if (span._distrito) last.distrito = span._distrito;

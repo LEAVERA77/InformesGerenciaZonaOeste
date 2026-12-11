@@ -682,10 +682,12 @@ def svg_dona_referencias(items: list[tuple[str, float, str]], size: int = 300,
     for g in refs:
         txt = f'{g["lab"]} · {g["val"]:,.0f} ({pct(g["sh"], 1)})'.replace(",", "X").replace(".", ",").replace("X", ".")
         g["txt"] = txt
-        g["w"] = len(txt) * fs * 0.53
+        g["w"] = len(txt) * fs * 0.56
     for g in refs:
         der = g["der"]
-        x_fin = (cx + ancho / 2 - 6) if der else (cx - ancho / 2 + 6 + g["w"])
+        # el texto de la derecha empieza en x_fin + 7: se descuenta su ancho para
+        # que no se salga del lienzo (las referencias se cortaban en el HTML)
+        x_fin = (cx + ancho / 2 - 16 - g["w"]) if der else (cx - ancho / 2 + 16 + g["w"])
         x_codo = cx + (r + 26) * (1 if der else -1)
         partes.append(
             f'<polyline points="{g["sx"]:.1f},{g["sy"]:.1f} {x_codo:.1f},{g["y"]:.1f} {x_fin:.1f},{g["y"]:.1f}" '

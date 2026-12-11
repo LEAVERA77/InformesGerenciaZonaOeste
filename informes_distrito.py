@@ -137,8 +137,10 @@ def _segunda_parte(rows: list[dict], m: dict, color: str) -> str:
     # ---------------- 6 · Composición ----------------
     cats = [(k, m["por_categoria"][k]) for k in G.CATEGORIAS if k in m["por_categoria"]]
     items_cat = [(k, v["n"], G.CATEGORIA_COLOR.get(k, "#adb5bd")) for k, v in cats]
-    donut_cat = G.svg_dona_referencias(items_cat, centro=str(m["n"]), sub="sub-obras",
-                                       alto=300, ancho=760)
+    donut_cat = G.svg_donut(items_cat, centro=str(m["n"]), sub="sub-obras",
+                            barras=True)
+    ley_cat = G.leyenda([(c, k, f"{v['n']} obras · $ {mm(v['of'])}")
+                         for (k, v), (_, _, c) in zip(cats, items_cat)])
     barras_cat = G.svg_barras(
         [(G.cat_label(k), v["of"], G.CATEGORIA_COLOR.get(k, "#6f42c1"), money(v["of"]))
          for k, v in sorted(cats, key=lambda kv: -kv[1]["of"])], ancho=560)
@@ -212,7 +214,7 @@ def _segunda_parte(rows: list[dict], m: dict, color: str) -> str:
   </div>
 
   <h2 class="sec">6 · Composición de las obras</h2>
-  {card("Categoría de las obras", f'<div class="dona-ancha">{donut_cat}</div>' +
+  {card("Categoría de las obras", f'<div class="grid g-donut">{donut_cat}{ley_cat}</div>' +
         tabla_cat,
         "Mantenimiento (con podas y limpieza de traza), inversión, obras mandatorias y "
         "Secretaría de Energía, según el código y «Solicitado por» del listado.")}
@@ -263,8 +265,10 @@ def build_html(rows: list[dict], meta: dict, distrito: str) -> str:
     # 1 · Categorías (lo primero que se quiere ver en un distrito)
     cats = [(k, m["por_categoria"][k]) for k in G.CATEGORIAS if k in m["por_categoria"]]
     items_cat = [(k, v["n"], G.CATEGORIA_COLOR.get(k, "#adb5bd")) for k, v in cats]
-    donut_cat = G.svg_dona_referencias(items_cat, centro=str(m["n"]), sub="sub-obras",
-                                       alto=320, ancho=760)
+    donut_cat = G.svg_donut(items_cat, centro=str(m["n"]), sub="sub-obras",
+                                       barras=True)
+    ley_cat = G.leyenda([(c, k, f"{v['n']} obras · $ {mm(v['of'])}")
+                         for (k, v), (_, _, c) in zip(cats, items_cat)])
     filas_cat = [[
         f"<strong>{esc(G.cat_label(k))}</strong>", f'{v["n"]}', pct(share(v["n"], m["n"])),
         money(v["of"]), pct(share(v["of"], m["tot_of"])),
@@ -359,7 +363,7 @@ def build_html(rows: list[dict], meta: dict, distrito: str) -> str:
   <div class="kpis">{kpis}</div>
 
   <h2 class="sec">1 · Categoría de las obras</h2>
-  {card("Composición por categoría", f'<div class="dona-ancha">{donut_cat}</div>{tabla_cat}',
+  {card("Composición por categoría", f'<div class="grid g-donut">{donut_cat}{ley_cat}</div>{tabla_cat}',
         "El código manda: MMTO es mantenimiento (con podas y limpieza de traza cuando la "
         "descripción sólo habla de eso); un código de año pedido por la Distribución / "
         "ENERSA es inversión y mandatoria si lo pidió un cliente.")}
@@ -562,6 +566,22 @@ def construir_docx(rows: list[dict], meta: dict, distrito: str,
     ]
     D.tabla_datos(doc, ["Indicador", "Valor", "Detalle"], filas, anchos=[4.8, 3.7, 8.5],
                   alinear=("left", "right", "left"), limite_texto=52)
+
+    # --- filas con la celda vacía que no figuran como devueltas ---
+    raras = [r_ for r_ in rows if r_.get("estado") != "DEVUELTO"] \
+        if distrito == SIN_DISTRITO else []
+    if raras:
+        D.subtitulo(doc, "Para revisar: celdas de distrito vacías que no figuran como devueltas")
+        D.nota(doc, f"{len(raras)} filas tienen la celda «Distrito» en blanco pero el estado "
+                    f"del listado no es DEVUELTO. Se incluyen acá porque la celda está vacía; "
+                    f"conviene confirmar si corresponden a un distrito.", size=8.5)
+        D.tabla_datos(doc, ["Expte", "Código", "Estado", "Descripción", "Monto oficial"],
+                      [[r_["expte"], r_["codigo"], r_.get("estado", ""),
+                        G.corta(r_.get("descripcion") or "", 60),
+                        money(r_.get("monto_oficial"))] for r_ in raras],
+                      anchos=[1.9, 2.2, 2.6, 7.0, 3.3],
+                      alinear=("left", "left", "left", "left", "right"),
+                      size=8, limite_texto=[12, 14, 16, 58, 16])
 
     # --- 2 · Categorías ---
     D.titulo_seccion(doc, "2", "Categoría de las obras")
@@ -770,6 +790,21 @@ def generar_docx(rows: list[dict], meta: dict, distrito: str, anio: str | None =
 def build_html_devueltos(rows: list[dict], meta: dict) -> str:
     """Ficha breve con las sub-obras devueltas que no tienen distrito."""
     m = G.metrics(rows)
+    # La regla del listado dice que la celda vacía es un devuelto, pero hay
+    # filas que la tienen vacía y figuran como FINALIZADA: se muestran aparte.
+    raras = [r for r in rows if r.get("estado") != "DEVUELTO"]
+    aviso = ""
+    if raras:
+        filas_r = [[esc(r["expte"]), esc(r["codigo"]), esc(r.get("estado", "")),
+                    esc(G.corta(r.get("descripcion") or "", 70)),
+                    money(r.get("monto_oficial"))] for r in raras]
+        aviso = f"""
+  <h2 class="sec">Para revisar</h2>
+  <p class="nota-regla"><strong>{len(raras)} filas con la celda «Distrito» vacía no
+  figuran como devueltas.</strong> Tienen el estado del listado y se incluyen acá porque
+  la celda de distrito está en blanco; conviene confirmar si corresponden a un distrito.</p>
+  {tabla(["Expte", "Código", "Estado", "Descripción", "Monto oficial"], filas_r,
+         "t-datos", {4: "num"})}"""
     filas = [[esc(r["expte"]), esc(r["codigo"]), esc(G.fecha_ar(r.get("fecha_carga"))),
               esc(G.corta(r.get("descripcion") or r.get("direccion") or "", 90)),
               money(r.get("monto_oficial")),
@@ -795,6 +830,7 @@ def build_html_devueltos(rows: list[dict], meta: dict) -> str:
   informe de ningún distrito; se listan acá para que no se pierdan ni se cuenten dos veces.</p>
   {tabla(["Expte", "Código", "Carga", "Descripción", "Monto oficial", "Motivo"],
          filas, "t-datos", {4: "num"})}
+  {aviso}
 </div>
 </body>
 </html>"""
@@ -855,6 +891,10 @@ def main(argv=None) -> int:
                 fh.write(buf.getvalue())
             salida.append(base + ".docx")
         print(f"  {SIN_DISTRITO}: {len(dev)} sub-obras")
+        for r in dev:
+            if r.get("estado") != "DEVUELTO":
+                print(f"    ! {r['expte']} {r['codigo']} figura {r['estado']} "
+                      f"(celda de distrito vacía)")
 
     print(f"Listo: {len(salida)} archivos en {args.dir}")
     return 0

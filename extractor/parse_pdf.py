@@ -239,12 +239,11 @@ def propagate(rows: list[dict[str, Any]]) -> None:
         # Distrito: atributo de grupo, se completa hacia abajo. Ojo: la celda
         # vacía en una fila con código y estado propios es un dato, no una celda
         # combinada: el listado la deja en blanco cuando el proyecto se devolvió.
-        # La celda de distrito se lee de las palabras propias de la fila; si
-        # quedó en blanco y el estado es DEVUELTO, ese blanco es el dato.
+        # La celda de distrito se lee de las palabras propias de la fila: si el
+        # listado la dejó en blanco, el proyecto no tiene distrito asignado
+        # (son los devueltos). No se hereda de la fila anterior.
         propio = join_words(r["_own"].get("distrito", [])).strip()
-        estado_propio = (span.get("estado") or "").strip() or join_words(r["_own"].get("estado", [])).strip()
-        devuelto = norm_key(estado_propio).startswith("DEVUELT")
-        if devuelto and not propio:
+        if not propio:
             span["_distrito"] = ""
             r["_distrito_vacio"] = True
         elif span.get("_distrito"):
