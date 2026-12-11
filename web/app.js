@@ -157,7 +157,14 @@ function sincronizarDistritos() {
     });
   }
   estado.distritos = distritosElegidos();
-  if (estado.obras) pintarResumen(estado.obras, estado.meta, estado.nombre);
+  if (estado.obras) {
+    // la revisión también se acota: al elegir un distrito sólo se ven sus dudas
+    pintarRevision(false);
+    pintarResumen(estado.obras, estado.meta, estado.nombre);
+    // si la revisión quedó visible, volver a la zona de carga para no perderla
+    const rev = $("revision");
+    if (rev && !rev.hidden) rev.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
 }
 
 /* -------------------------------------------------------------- resumen */
@@ -196,11 +203,17 @@ function pintarResumen(obras, meta, nombre) {
 }
 
 /* ------------------------------------------- revisión de la clasificación */
-/** Filas donde la planilla no alcanza para decidir la categoría. */
+/** Filas donde la planilla no alcanza para decidir la categoría, del distrito
+ *  (o distritos) elegido: al elegir un distrito sólo se revisan sus obras. */
 function pintarRevision(enfocar) {
   const caja = $("revision");
   if (!caja || !estado.obras) return;
-  const dudas = clasificar(estado.obras, estado.overrides);
+  const elegidos = (estado.distritos && estado.distritos.length)
+    ? estado.distritos : DISTRITOS.map((d) => d.nombre);
+  const todos = DISTRITOS.every((d) => elegidos.includes(d.nombre));
+  const obrasRev = todos ? estado.obras
+    : estado.obras.filter((o) => elegidos.includes(distritoFila(o)));
+  const dudas = clasificar(obrasRev, estado.overrides);
   if (!dudas.length) {
     caja.hidden = true;
     caja.innerHTML = "";
@@ -211,9 +224,10 @@ function pintarRevision(enfocar) {
   caja.innerHTML = `
     <div class="rev-cab">
       <div>
-        <h3>Revisá estas ${dudas.length} obras</h3>
+        <h3>Revisá estas ${dudas.length} ${dudas.length === 1 ? "obra" : "obras"}${todos ? "" : ` de ${elegidos.join(" · ")}`}</h3>
         <p>En estas filas la planilla no alcanza para decidir el tipo de obra. Dejá el criterio
-        propuesto o elegí otro: el informe se arma con lo que quede acá.</p>
+        propuesto o elegí otro: el informe se arma con lo que quede acá.
+        ${todos ? "" : "Sólo se listan las obras de los distritos elegidos; si cambiás la selección, la lista se actualiza."}</p>
       </div>
       <button class="btn btn-ghost" id="btn-revision">${dudas.length > 1 ? "Ocultar" : "Ocultar"}</button>
     </div>
