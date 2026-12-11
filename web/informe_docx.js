@@ -13,7 +13,7 @@ import {
   money, mm, pct, num, fechaAR, corta, metrics, detectarAnio,
   ETIQUETA_ESTADO, COLOR_ESTADO, COLOR_TIPO, PALETA, MESES,
   CATEGORIAS, CATEGORIAS_DISTRIBUCION, GRUPOS, GRUPO_COLOR, CATEGORIA_COLOR, CAT_LABEL,
-  categoria, grupo, motivoCorto, colorDistrito, distritoLabel,
+  SIN_DISTRITO, categoria, grupo, motivoCorto, colorDistrito, distritoLabel,
   distOrdenado, estadoOrdenado,
 } from "./metrics.js";
 
@@ -771,7 +771,7 @@ export async function buildDocx(rows, meta, opciones = {}) {
 
   /* ----------------------------------------------------- portada */
   const fichas = [
-    ["OBRAS / SUB-OBRAS", `${m.n}`, `${m.nExpedientes} expedientes · ${m.nLocalidades} ${m.nLocalidades === 1 ? "distrito" : "distritos"}`],
+    ["OBRAS", `${m.n}`, `${m.nExpedientes} expedientes · ${m.nLocalidades} ${m.nLocalidades === 1 ? "distrito" : "distritos"}`],
     ["MONTO OFICIAL", money(m.totOf), "valor de referencia licitado"],
     ["MONTO ADJUDICADO", money(m.totAdj), `${m.nConAdj} obras con adjudicación`],
     ["AHORRO TOTAL", money(m.difTotal), `${pct(m.difPct)} del monto oficial`],
@@ -815,7 +815,7 @@ export async function buildDocx(rows, meta, opciones = {}) {
   const pngPortada = (dist.length === 1 && catsPortada.length)
     ? donaLienzo(catsPortada, { anchoCm: 16.8, altoCm: 8.2, centro: String(m.n), rotulo: "obras" })
     : await graficoDonaReferencias(
-      dist.map(([k, v]) => ({ label: distritoLabel(k), value: v.n, color: colorDistrito(k) })), m.n);
+      dist.map(([k, v]) => ({ label: distritoLabel(k), value: v.n, color: colorDistrito(k) })), m.nDistritos);
 
   const PROP_A4 = {
     page: {
@@ -901,11 +901,13 @@ export async function buildDocx(rows, meta, opciones = {}) {
       ? `El distrito ${unDistrito} reúne ${m.n} obras correspondientes a ${m.nExpedientes} expedientes de la ` +
         `Gerencia Zona Oeste. El monto oficial total asciende a ${money(m.totOf)} y el monto adjudicado a ` +
         `${money(m.totAdj)}, con un ahorro global de ${money(m.difTotal)} (${pct(m.difPct)} del presupuesto oficial). `
-      : `El listado reúne ${m.n} obras correspondientes a ${m.nExpedientes} expedientes, distribuidas en ` +
-        `${m.nLocalidades} distritos de la Gerencia Zona Oeste. El monto oficial total asciende a ${money(m.totOf)} y el ` +
+      : `El listado reúne ${m.n} obras correspondientes a ${m.nExpedientes} expedientes: ` +
+        `${m.nDistritos} obras en ${m.nLocalidades} distritos de la Gerencia Zona Oeste` +
+        `${m.devueltas.length ? ` y ${m.devueltas.length} obras devueltas sin distrito asignado` : ""}. ` +
+        `El monto oficial total asciende a ${money(m.totOf)} y el ` +
         `monto adjudicado a ${money(m.totAdj)}, con un ahorro global de ${money(m.difTotal)} (${pct(m.difPct)} del presupuesto ` +
         `oficial). El distrito con mayor cantidad de obras es ${topDist[0]} con ${topDist[1].n} obras ` +
-        `(${pct(topDist[1].n / m.n * 100)}). `) +
+        `(${pct(topDist[1].n / m.nDistritos * 100)}). `) +
     (unDistrito
       ? `El informe cubre sólo el distrito ${unDistrito}: se incluyen las filas con «${unDistrito}» ` +
         `en la columna «Distrito» del listado; las que tienen esa celda vacía son proyectos ` +
@@ -921,7 +923,8 @@ export async function buildDocx(rows, meta, opciones = {}) {
   cuerpo.push(seccion("1", "Resumen ejecutivo"));
   cuerpo.push(parrafo(resumen, { size: 10, after: 160 }));
   cuerpo.push(tabla(["Indicador", "Valor", "Detalle"], [
-    ["Obras", num(m.n), `${m.nExpedientes} expedientes · ${m.nLocalidades} ${m.nLocalidades === 1 ? "distrito" : "distritos"}`],
+    ["Obras", num(m.n), `${m.nExpedientes} expedientes · ${m.nLocalidades} ${m.nLocalidades === 1 ? "distrito" : "distritos"}`
+      + (m.devueltas.length ? ` · ${m.devueltas.length} devueltas` : "")],
     ["Monto oficial", money(m.totOf), "presupuesto de referencia"],
     ["Monto adjudicado", money(m.totAdj), `${m.nConAdj} obras con adjudicación`],
     ["Ahorro total", money(m.difTotal), `${pct(m.difPct)} del monto oficial`],
@@ -945,7 +948,7 @@ export async function buildDocx(rows, meta, opciones = {}) {
     cuerpo.push(tabla(
       ["Distrito", "Obras", "% obras", "Monto oficial", "% monto", "Monto adjudicado", "Ahorro", "% final."],
       dist.map(([k, v]) => [
-        distritoLabel(k), num(v.n), pct(v.n / m.n * 100), money(v.of), pct(v.of / m.totOf * 100),
+        distritoLabel(k), num(v.n), pct(v.n / (m.nDistritos || m.n) * 100), money(v.of), pct(v.of / m.totOf * 100),
         v.adj ? money(v.adj) : "—", pct(media(v.ahorros)), pct(v.nFin / v.n * 100),
       ]), [3.6, 1.3, 1.5, 2.8, 1.4, 2.8, 1.9, 1.5], ["l", "r", "r", "r", "r", "r", "r", "r"], 8.5, 24));
     cuerpo.push(notaFigura("Los porcentajes de ahorro se calculan sólo sobre obras con monto adjudicado."));
@@ -958,13 +961,13 @@ export async function buildDocx(rows, meta, opciones = {}) {
       + "cada barra lleva el importe en millones."));
   } else {
     cuerpo.push(imagen(await graficoDonaReferencias(
-      dist.map(([k, v]) => ({ label: distritoLabel(k), value: v.n, color: colorDistrito(k) })), m.n), 16.0, 8.6));
+      dist.map(([k, v]) => ({ label: distritoLabel(k), value: v.n, color: colorDistrito(k) })), m.nDistritos), 16.0, 8.6));
     cuerpo.push(notaFigura("Figura 1. Participación de cada distrito sobre el total de obras."));
     cuerpo.push(subtitulo("Detalle por distrito"));
     cuerpo.push(tabla(
       ["Distrito", "Obras", "% obras", "Monto oficial", "% monto", "Monto adjudicado", "Ahorro", "% final."],
       dist.map(([k, v]) => [
-        distritoLabel(k), num(v.n), pct(v.n / m.n * 100), money(v.of), pct(v.of / m.totOf * 100),
+        distritoLabel(k), num(v.n), pct(v.n / (m.nDistritos || m.n) * 100), money(v.of), pct(v.of / m.totOf * 100),
         v.adj ? money(v.adj) : "—", pct(media(v.ahorros)), pct(v.nFin / v.n * 100),
       ]), [3.6, 1.3, 1.5, 2.8, 1.4, 2.8, 1.9, 1.5], ["l", "r", "r", "r", "r", "r", "r", "r"], 8, 24));
     cuerpo.push(notaFigura("Los porcentajes de ahorro se calculan sólo sobre obras con monto adjudicado."));
@@ -983,8 +986,14 @@ export async function buildDocx(rows, meta, opciones = {}) {
     + "cantidad y porcentaje dentro de cada porción, con la referencia al costado."));
   cuerpo.push(tabla(["Estado", "Obras", "% obras", "Monto oficial", "Monto adjudicado", "Ahorro"],
     est.map(([k, v]) => [ETIQUETA_ESTADO[k] || k, num(v.n), pct(v.n / m.n * 100), money(v.of),
-      v.adj ? money(v.adj) : "—", v.adj ? money(v.of - v.adj) : "—"]),
+      v.adj ? money(v.adj) : "—", v.adj ? money(v.of - v.adj) : "—"])
+      .concat(m.devueltas && m.devueltas.length ? [[SIN_DISTRITO, num(m.devueltas.length), "—",
+        money(m.devueltas.reduce((a, r) => a + (r.monto_oficial || 0), 0)), "—", "—"]] : []),
     [3.6, 1.7, 1.9, 3.4, 3.4, 3.0], ["l", "r", "r", "r", "r", "r"], 8.5, 24));
+  if (m.devueltas && m.devueltas.length) {
+    cuerpo.push(notaFigura(`Las ${m.devueltas.length} obras devueltas sin distrito asignado se `
+      + "informan aparte: no forman parte de ningún distrito y no inciden en los porcentajes por distrito."));
+  }
 
   const obs = {};
   rows.forEach((r) => { const mo = motivoCorto(r.observacion); if (mo) obs[mo] = (obs[mo] || 0) + 1; });
@@ -1007,10 +1016,28 @@ export async function buildDocx(rows, meta, opciones = {}) {
     const ek = Object.keys(v.estados).find((e) => (ETIQUETA_ESTADO[e] || e) === c);
     return num(ek ? v.estados[ek] : 0);
   })]);
+  // Las obras devueltas sin distrito no son un distrito: fila aparte.
+  if (m.devueltas && m.devueltas.length) {
+    const devEst = {};
+    m.devueltas.forEach((r) => { devEst[r.estado] = (devEst[r.estado] || 0) + 1; });
+    filasHeat.push([SIN_DISTRITO, ...est.map(([k]) => num(devEst[k] || 0))]);
+  }
   cuerpo.push(subtitulo("Matriz distrito × estado (cantidad de obras)"));
   cuerpo.push(tabla(["Distrito", ...cols], filasHeat,
     [3.4, ...cols.map(() => 13.6 / Math.max(1, cols.length))],
     ["l", ...cols.map(() => "r")], 8.5, 24));
+
+  // Las obras devueltas sin distrito van listadas aparte (no son un distrito).
+  if (m.devueltas && m.devueltas.length) {
+    cuerpo.push(subtitulo(`${SIN_DISTRITO} sin distrito asignado (${m.devueltas.length})`));
+    cuerpo.push(tabla(["Expte", "Código", "Obra", "Categoría", "Estado", "Monto oficial", "Cargada"],
+      m.devueltas.map((r) => [r.expte, r.codigo, corta(r.descripcion || "—", 46),
+        CAT_LABEL[categoria(r, r._cat)] || categoria(r, r._cat) || "—",
+        ETIQUETA_ESTADO[r.estado] || r.estado, money(r.monto_oficial), fechaAR(r.fecha_carga)]),
+      [1.5, 1.8, 4.8, 2.1, 1.7, 2.3, 2.4], ["l", "l", "l", "l", "l", "r", "l"], 7.8, 44));
+    cuerpo.push(notaFigura("Filas del listado con la celda «Distrito» vacía: no se asignan al "
+      + "distrito de la fila anterior y quedan fuera de los gráficos y porcentajes por distrito."));
+  }
 
   // 4 · Oficial vs adjudicado
   cuerpo.push(seccion("4", "Monto oficial vs. monto adjudicado"));
@@ -1019,6 +1046,7 @@ export async function buildDocx(rows, meta, opciones = {}) {
     `del monto oficial total. De las ${m.nConAdj} obras comparables, ${m.nBajo} se adjudicaron por debajo del presupuesto ` +
     `oficial, ${m.nSobre} por encima y ${m.nIgual} sin diferencia.`, { size: 10, after: 140 }));
   const ahorroDist = Object.entries(m.porDistrito)
+    .filter(([, v]) => v.ahorros && v.ahorros.length)
     .map(([k, v]) => {
       const a = media(v.ahorros);
       return { label: distritoLabel(k), value: Math.abs(a || 0), color: a >= 0 ? "#198754" : "#DC3545",

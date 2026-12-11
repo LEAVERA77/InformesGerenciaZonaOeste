@@ -273,20 +273,22 @@ const median = (a) => {
 };
 
 /* ---------------------------------------------------------------- distritos */
-/** Nombre para mostrar: «Devueltos sin distrito» → «Sin distrito». */
-export const distritoLabel = (d) => (d === "Devueltos sin distrito" ? "Sin distrito" : d);
+export const SIN_DISTRITO = "Obras devueltas";
+
+/** Nombre para mostrar de cada distrito (el bloque devuelto ya se llama así). */
+export const distritoLabel = (d) =>
+  (d === "Devueltos sin distrito" || d === SIN_DISTRITO ? SIN_DISTRITO : d);
 
 /**
- * Etiqueta de las filas con la celda «Distrito» vacía en el listado: son
- * proyectos devueltos y no se asignan a ningún distrito.
+ * Etiqueta de las filas con la celda «Distrito» vacía en el listado: son obras
+ * devueltas y no se asignan a ningún distrito. En los gráficos se muestran como
+ * «Obras devueltas», nunca como un distrito más.
  */
-export const SIN_DISTRITO = "Devueltos sin distrito";
-
 /** Distrito efectivo de una fila (las celdas vacías NO se heredan). */
 export const distritoEfectivo = (r) =>
   (r.distrito_vacio || !String(r.distrito || "").trim()) ? SIN_DISTRITO : r.distrito;
 
-/** Filas de un distrito (o del bloque «Devueltos sin distrito»). */
+/** Filas de un distrito (o del bloque de obras devueltas). */
 export const filasDeDistrito = (rows, distrito) =>
   rows.filter((r) => distritoEfectivo(r) === distrito);
 
@@ -308,9 +310,12 @@ export function metrics(rows) {
   const conAmbos = rows.filter((r) => r.monto_oficial && r.monto_adjudicado !== null);
   const ahorros = conAmbos.map((r) => (r.monto_oficial - r.monto_adjudicado) / r.monto_oficial * 100);
 
+  // Los gráficos por distrito sólo cuentan distritos reales: las obras con la
+  // celda «Distrito» vacía son devueltas y se informan en su propio bloque.
   const porDistrito = {};
   for (const r of rows) {
     const k = distritoEfectivo(r);
+    if (k === SIN_DISTRITO) continue;
     const d = porDistrito[k] || (porDistrito[k] = {
       n: 0, of: 0, adj: 0, nAdj: 0, ahorros: [], nFin: 0, estados: {},
     });
@@ -325,8 +330,11 @@ export function metrics(rows) {
     if (r.estado === "FINALIZADA") d.nFin++;
   }
 
+  // Los estados se grafican por distrito: las obras devueltas (sin distrito) van
+  // en su propio bloque y no entran acá.
   const porEstado = {};
   for (const r of rows) {
+    if (distritoEfectivo(r) === SIN_DISTRITO) continue;
     const e = porEstado[r.estado] || (porEstado[r.estado] = { n: 0, of: 0, adj: 0 });
     e.n++;
     e.of += r.monto_oficial || 0;
@@ -452,7 +460,12 @@ export function metrics(rows) {
     nEjecucion: rows.filter((r) => r.estado === "EN EJECUCION").length,
     nSinAdj: rows.filter((r) => r.estado === "SIN ADJUDICAR").length,
     nContratistas: Object.keys(porContratista).length,
-    nLocalidades: new Set(rows.map((r) => r.distrito).filter(Boolean)).size,
+    // sólo los distritos reales: las filas sin distrito son obras devueltas
+    nLocalidades: new Set(rows.map((r) => distritoEfectivo(r))
+      .filter((d) => d !== SIN_DISTRITO)).size,
+    // base de los porcentajes por distrito y del bloque devuelto
+    nDistritos: rows.filter((r) => distritoEfectivo(r) !== SIN_DISTRITO).length,
+    devueltas: rows.filter((r) => distritoEfectivo(r) === SIN_DISTRITO),
     devueltasSinDistrito: rows.filter((r) => distritoEfectivo(r) === SIN_DISTRITO).length,
     nMmto: mmto.length,
     ofMmto: sum(mmto, (r) => r.monto_oficial),
@@ -473,4 +486,4 @@ export const distOrdenado = (m) =>
   Object.entries(m.porDistrito).sort((a, b) => b[1].n - a[1].n);
 
 export const estadoOrdenado = (m) =>
-  Object.entries(m.porEstado).sort((a, b) => b[1].n - a[1].n);
+  Object.entries(m.porEstado).filter(([, v]) => v.n).sort((a, b) => b[1].n - a[1].n);

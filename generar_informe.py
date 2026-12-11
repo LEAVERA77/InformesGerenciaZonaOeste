@@ -180,9 +180,30 @@ def grupo(r: dict) -> str:
     return "Inversión" if c == "Inversión" else "Mantenimiento"
 
 
+DEVUELTAS = "Obras devueltas"
+DEVUELTAS_COLOR = "#94a3b8"
+
+
 def distrito_label(k: str) -> str:
-    """«Devueltos sin distrito» → «Sin distrito» (nombre corto para tablas)."""
-    return "Sin distrito" if k == "Devueltos sin distrito" else k
+    """Las filas con la celda «Distrito» vacía son obras devueltas: no son un distrito."""
+    return DEVUELTAS if k == "Devueltos sin distrito" else k
+
+
+def es_devuelto(k: str) -> bool:
+    return k == "Devueltos sin distrito"
+
+
+def solo_distritos(por_distrito: dict) -> dict:
+    """Quita el bloque de obras devueltas: los gráficos por distrito sólo muestran distritos."""
+    return {k: v for k, v in por_distrito.items() if not es_devuelto(k)}
+
+
+def con_devueltas(por_distrito: dict) -> dict:
+    """Igual que `solo_distritos`, pero deja el bloque de devueltas al final."""
+    otros = {k: v for k, v in por_distrito.items() if not es_devuelto(k)}
+    if any(es_devuelto(k) for k in por_distrito):
+        otros[DEVUELTAS] = por_distrito["Devueltos sin distrito"]
+    return otros
 
 
 def cat_label(k: str) -> str:
@@ -295,13 +316,21 @@ def metrics(rows: list[dict]) -> dict[str, Any]:
     ahorros = [(r["monto_oficial"] - r["monto_adjudicado"]) / r["monto_oficial"] * 100
                for r in con_ambos]
 
+    # Las filas con la celda «Distrito» vacía son obras devueltas: no son un
+    # distrito. Se informan en su propio bloque y no cuentan en las métricas por
+    # distrito ni en las de estado (que también se grafican por distrito).
+    con_distrito = [r for r in rows if r.get("distrito")]
+
     # --- por distrito ---
     por_dist: dict[str, dict] = defaultdict(lambda: {
         "n": 0, "of": 0.0, "adj": 0.0, "n_adj": 0, "ahorros": [],
         "estados": Counter(), "n_fin": 0,
     })
     for r in rows:
-        d = por_dist[r["distrito"] or "Devueltos sin distrito"]
+        # sólo los distritos reales; las devueltas se cuentan aparte (bloque propio)
+        if not r.get("distrito"):
+            continue
+        d = por_dist[r["distrito"]]
         d["n"] += 1
         d["of"] += r.get("monto_oficial") or 0
         if r.get("monto_adjudicado") is not None:
@@ -316,7 +345,7 @@ def metrics(rows: list[dict]) -> dict[str, Any]:
 
     # --- por estado ---
     por_estado: dict[str, dict] = defaultdict(lambda: {"n": 0, "of": 0.0, "adj": 0.0})
-    for r in rows:
+    for r in con_distrito:
         e = por_estado[r["estado"]]
         e["n"] += 1
         e["of"] += r.get("monto_oficial") or 0
@@ -459,6 +488,13 @@ def metrics(rows: list[dict]) -> dict[str, Any]:
         "of_mmto": total([r for r in rows if r.get("tipo") == "Mantenimiento"], "monto_oficial"),
         "n_contratistas": len(por_contr),
         "n_localidades": len({r["distrito"] for r in rows if r["distrito"]}),
+        # base de los gráficos por distrito: sin las obras devueltas (sin distrito)
+        "n_distritos": len(con_distrito),
+        # bloque de obras devueltas (celda de distrito vacía): no son un distrito
+        "devueltas": [r for r in rows if not r.get("distrito")],
+        "devueltas_n": len([r for r in rows if not r.get("distrito")]),
+        "devueltas_of": total([r for r in rows if not r.get("distrito")], "monto_oficial"),
+        "devueltas_estados": Counter(r["estado"] for r in rows if not r.get("distrito")),
     }
 
 
@@ -920,9 +956,9 @@ def build_html(rows: list[dict], meta: dict, titulo: str) -> str:
 
     # ---------------- 1. Distritos ----------------
     dist = sorted(m["por_distrito"].items(), key=lambda kv: -kv[1]["n"])
-    items_dist = [(k, v["n"], DISTRITO_COLOR.get(k, PALETTE[i % len(PALETTE)]))
+    items_dist = [(distrito_label(k), v["n"], DISTRITO_COLOR.get(k, PALETTE[i % len(PALETTE)]))
                   for i, (k, v) in enumerate(dist)]
-    donut_dist = svg_dona_referencias(items_dist, centro=str(m["n"]), sub="obras",
+    donut_dist = svg_dona_referencias(items_dist, centro=str(m["n_distritos"]), sub="obras",
                                       alto=320, ancho=760)
     ley_dist = ""
 
@@ -932,7 +968,7 @@ def build_html(rows: list[dict], meta: dict, titulo: str) -> str:
         filas_dist.append([
             f"<strong>{esc(distrito_label(k))}</strong>",
             f'{v["n"]}',
-            pct(share(v["n"], m["n"])),
+            pct(share(v["n"], m["n_distritos"])),
             money(v["of"]),
             pct(share(v["of"], m["tot_of"])),
             money(v["adj"]),
@@ -945,8 +981,27 @@ def build_html(rows: list[dict], meta: dict, titulo: str) -> str:
         filas_dist, "t-datos",
         {i: "num" for i in range(1, 8)})
 
+    # --- bloque aparte: obras devueltas (celda de distrito vacía) ---
+    if m["devueltas_n"]:
+        dev = m["devueltas"]
+        filas_dev = [[
+            esc(r["expte"]), esc(fecha_ar(r.get("fecha_carga"))),
+            esc(corta(r.get("descripcion") or r.get("direccion") or "", 62)),
+            money(r.get("monto_oficial")),
+            esc(ETIQUETA_ESTADO.get(r["estado"], r["estado"])),
+        ] for r in dev]
+        tabla_dev = tabla(["Expte", "Carga", "Obra", "Monto oficial", "Estado"], filas_dev,
+                          "t-datos", {3: "num"})
+        bloque_devueltas = card(
+            f"{DEVUELTAS} sin distrito ({m['devueltas_n']})", tabla_dev,
+            "Filas con la celda «Distrito» vacía: son proyectos devueltos y no se "
+            "asignan a ningún distrito, por eso no entran en los gráficos por distrito.")
+    else:
+        bloque_devueltas = ""
+
     # ---------------- 2. Estados ----------------
-    est = sorted(m["por_estado"].items(), key=lambda kv: -kv[1]["n"])
+    est = sorted([(k, v) for k, v in m["por_estado"].items() if v["n"]],
+                 key=lambda kv: -kv[1]["n"])
     items_est = [(ETIQUETA_ESTADO.get(k, k), v["n"],
                   COLOR_ESTADO.get(k, PALETTE[i % len(PALETTE)]))
                  for i, (k, v) in enumerate(est)]
@@ -961,12 +1016,28 @@ def build_html(rows: list[dict], meta: dict, titulo: str) -> str:
         money(v["of"]), money(v["adj"]) if v["adj"] else "—",
         money(v["of"] - v["adj"]) if v["adj"] else "—",
     ] for k, v in est]
+    # fila aparte con las obras devueltas (sin distrito): no se mezclan con los distritos
+    if m["devueltas_n"]:
+        est_dev = sorted(m["devueltas_estados"].items(), key=lambda kv: -kv[1])
+        tot_dev = m["devueltas_n"] or 1
+        filas_est.append([
+            f'<span class="chip" style="background:{DEVUELTAS_COLOR}">{DEVUELTAS}</span>',
+            str(m["devueltas_n"]), pct(share(m["devueltas_n"], m["n"])),
+            money(m["devueltas_of"]), money(total(m["devueltas"], "monto_adjudicado") or None),
+            "—",
+        ])
+        detalle_dev = ", ".join(f"{ETIQUETA_ESTADO.get(k, k)} {v}" for k, v in est_dev)
+        nota_dev = (f"Obras devueltas (celda de distrito vacía): {m['devueltas_n']} obras, "
+                    f"{money(m['devueltas_of'])} oficiales · {detalle_dev}.")
+    else:
+        nota_dev = ""
     tabla_est = tabla(["Estado", "Obras", "% obras", "Monto oficial", "Monto adjudicado",
                        "Ahorro"], filas_est, "t-datos", {i: "num" for i in range(1, 6)})
+    nota_dev_html = f'<p class="card-sub">{esc(nota_dev)}</p>' if nota_dev else ""
 
     # ---------------- 3. Oficial vs Adjudicado ----------------
     barras_dist_ahorro = svg_barras(
-        [(k, abs(statistics.mean(v["ahorros"])) if v["ahorros"] else 0,
+        [(distrito_label(k), abs(statistics.mean(v["ahorros"])) if v["ahorros"] else 0,
           COLOR_ESTADO["FINALIZADA"],
           pct(statistics.mean(v["ahorros"])) if v["ahorros"] else "—")
          for k, v in sorted(m["por_distrito"].items(),
@@ -1080,7 +1151,7 @@ def build_html(rows: list[dict], meta: dict, titulo: str) -> str:
     grupo_ley = leyenda([(c, k, f"{v['n']} obras · $ {mm(v['of'])}")
                          for (k, v), (_, _, c) in zip(grupos, items_gr)])
     # Distribución por distrito: inversión vs. mantenimiento (y sus partes).
-    mat_inv = Counter((categoria(r), r["distrito"]) for r in rows)
+    mat_inv = Counter((categoria(r), r["distrito"]) for r in rows if r["distrito"])
     filas_inv = [[inv_label(k)]
                  + [str(mat_inv.get((k, d), 0) or "—") for d, _ in dist]
                  + [str(m["por_categoria"][k]["n"]) if k in m["por_categoria"] else "0"]
@@ -1103,7 +1174,7 @@ def build_html(rows: list[dict], meta: dict, titulo: str) -> str:
          for k, v in cats], ancho=620)
 
     # matriz categoría × distrito
-    mat_cat = Counter((categoria(r), r["distrito"]) for r in rows)
+    mat_cat = Counter((categoria(r), r["distrito"]) for r in rows if r["distrito"])
     filas_cat_dist = [[f"<strong>{esc(cat_label(k))}</strong>"]
                       + [str(mat_cat.get((k, d), 0) or "—") for d, _ in dist]
                       + [f"<strong>{v['n']}</strong>"]
@@ -1178,10 +1249,12 @@ def build_html(rows: list[dict], meta: dict, titulo: str) -> str:
       <li><strong>Cobertura de la comparación:</strong> {m['n_con_adj']} de {m['n']} obras
           tienen ambos montos; {m['n'] - m['n_con_adj']} no tienen adjudicación
           (devueltas / sin adjudicar) y por eso quedan fuera de los porcentajes de ahorro.</li>
-      <li><strong>Distrito:</strong> corresponde a la columna «Distrito» del listado.
-          Las filas con esa celda vacía son proyectos devueltos y se informan en el
-          bloque «Devueltos sin distrito» (no se le asignan al distrito de la fila
-          anterior).</li>
+      <li><strong>Distrito:</strong> corresponde a la columna «Distrito» del listado
+          ({m['n_distritos']} obras en {m['n_localidades']} distritos). Las filas con esa
+          celda vacía son <strong>obras devueltas</strong> ({m['devueltas_n']}): no se le
+          asignan al distrito de la fila anterior, no forman parte de ningún distrito y
+          quedan fuera de los gráficos y de los porcentajes por distrito, que se calculan
+          sobre las {m['n_distritos']} obras con distrito.</li>
       <li><strong>Informes por distrito:</strong> se genera un informe aparte por
           distrito ({', '.join(k for k, _ in dist)}) con el mismo criterio.</li>
       <li><strong>MMTO:</strong> las filas con código MMTO son intervenciones de
@@ -1261,7 +1334,7 @@ def build_html(rows: list[dict], meta: dict, titulo: str) -> str:
           f'<div class="dona-ancha">{donut_dist}</div>',
           "Participación de cada distrito sobre el total de obras del listado.")}
     {card("Monto oficial por distrito",
-          svg_barras([(k, v["of"], DISTRITO_COLOR.get(k, PALETTE[i % len(PALETTE)]),
+          svg_barras([(distrito_label(k), v["of"], DISTRITO_COLOR.get(k, PALETTE[i % len(PALETTE)]),
                        money(v["of"]))
                       for i, (k, v) in enumerate(sorted(m["por_distrito"].items(),
                                                         key=lambda kv: -kv[1]["of"]))],
@@ -1286,12 +1359,14 @@ def build_html(rows: list[dict], meta: dict, titulo: str) -> str:
           "Resumen de estados y motivos de devolución.")}
   </div>
   <div class="grid g2">
-    {card("Detalle por estado", tabla_est)}
+    {card("Detalle por estado", tabla_est + nota_dev_html)}
     {card("Motivos de devolución / cierre", obs_html,
           "Observaciones registradas en las obras devueltas.")}
   </div>
   {card("Matriz distrito × estado", heat,
-        "Cantidad de obras en cada combinación. El color indica concentración.")}
+        "Cantidad de obras en cada combinación. El color indica concentración. "
+        "Las obras sin distrito de la celda vacía no se cuentan acá: son devueltas.")}
+  {bloque_devueltas}
 
   <h2 class="sec">3 · Monto oficial vs. monto adjudicado</h2>
   {card("Ahorro medio por distrito",

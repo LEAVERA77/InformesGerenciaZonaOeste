@@ -123,6 +123,8 @@ def graf_dona(items: list[tuple[str, float, str]], centro: str = "", sub: str = 
     siempre encuadrada en la página, sin franjas vacías arriba ni abajo.
     """
     items = [i for i in items if i[1] > 0]
+    if not items:
+        return _vacio()
     alto = alto if alto is not None else ancho * 0.78
     fig, ax = plt.subplots(figsize=(ancho, alto))
     vals = [v for _, v, _ in items]
@@ -136,12 +138,13 @@ def graf_dona(items: list[tuple[str, float, str]], centro: str = "", sub: str = 
     # Valor y porcentaje siempre DENTRO del anillo; la fuente se achica en las
     # porciones angostas para que no se salga. Las que no entran van a la leyenda.
     import math
+    fuera = set()   # porciones angostas: su texto va a la leyenda
     for i, w in enumerate(wedges):
         sh = vals[i] / total * 100
         ang = math.radians((w.theta1 + w.theta2) / 2)
         rx, ry = 0.78 * math.cos(ang), 0.78 * math.sin(ang)
-        # ancho del arco disponible a esa altura del anillo (en unidades del eje)
-        ancho_porcion = abs(w.theta2 - w.theta1) * 0.78
+        # ancho del arco en radios de la porción (0,78 es el radio medio)
+        ancho_porcion = math.radians(abs(w.theta2 - w.theta1)) * 0.78
         tam = max(6.0, min(11.0, ancho_porcion * 26))
         etiqueta = f"{sh:.1f} %".replace(".", ",")
         if tam >= 7.2:
@@ -149,10 +152,14 @@ def graf_dona(items: list[tuple[str, float, str]], centro: str = "", sub: str = 
                     va="center", fontsize=tam, fontweight="bold", color="white")
             ax.text(rx, ry - tam * 0.0105, etiqueta, ha="center",
                     va="center", fontsize=tam * 0.78, color="white")
-        elif ancho_porcion * 26 >= 6.4:
-            # porción fina: sólo el porcentaje, si entra en el ancho del arco
+        elif ancho_porcion * 26 >= 7.2:
+            # porción fina: sólo el porcentaje
             ax.text(rx, ry, etiqueta, ha="center", va="center",
-                    fontsize=6.4, fontweight="bold", color="white")
+                    fontsize=7.5, fontweight="bold", color="white")
+        else:
+            # Las porciones más angostas no llevan texto adentro (se encimaría):
+            # el porcentaje pasa a la leyenda.
+            fuera.add(i)
 
     if centro:
         ax.text(0, 0.06, centro, ha="center", va="center", fontsize=17, fontweight="bold",
@@ -161,7 +168,9 @@ def graf_dona(items: list[tuple[str, float, str]], centro: str = "", sub: str = 
         ax.text(0, -0.14, sub, ha="center", va="center", fontsize=8, color="#6B7280")
     if leyenda:
         ax.legend(wedges,
-                  [f"{lab}  ·  {v:.0f}".replace(".", ",") for lab, v, _ in items],
+                  [f"{lab}  ·  {v:.0f}".replace(".", ",")
+                   + (f"  ·  {v / total * 100:.1f} %".replace(".", ",") if i in fuera else "")
+                   for i, (lab, v, _) in enumerate(items)],
                   loc="center left", bbox_to_anchor=(1.0, 0.5), frameon=False,
                   fontsize=11, labelspacing=1.0, handlelength=1.1, handleheight=1.1)
     ax.set_aspect("equal")
@@ -651,7 +660,7 @@ def portada(doc, m: dict, anio: str, meta: dict) -> None:
 
     # --- fichas de indicadores (3 x 2) ---
     fichas = [
-        ("OBRAS / SUB-OBRAS", f"{m['n']}", f"{m['n_expedientes']} expedientes · {m['n_localidades']} distritos"),
+        ("OBRAS", f"{m['n']}", f"{m['n_expedientes']} expedientes · {m['n_localidades']} distritos"),
         ("MONTO OFICIAL", money(m["tot_of"]), "valor de referencia licitado"),
         ("MONTO ADJUDICADO", money(m["tot_adj"]), f"{m['n_con_adj']} obras con adjudicación"),
         ("AHORRO TOTAL", money(m["dif_total"]), f"{pct(m['dif_pct'])} del monto oficial"),
@@ -720,6 +729,8 @@ def graf_dona_referencias(items: list[tuple[str, float, str]], centro: str = "",
     siempre dentro de los márgenes de la hoja A4.
     """
     items = [i for i in items if i[1] > 0]
+    if not items:
+        return _vacio()
     total = sum(v for _, v, _ in items) or 1
     fig, ax = plt.subplots(figsize=(ancho, alto))
     vals = [v for _, v, _ in items]
@@ -806,12 +817,14 @@ def construir(rows: list[dict], meta: dict, anio: str | None = None,
     top = dist[0] if dist else ("—", {"n": 0})
     resumen = (
         f"El listado reúne {m['n']} obras correspondientes a {m['n_expedientes']} "
-        f"expedientes, distribuidas en {m['n_localidades']} distritos de la Gerencia Zona Oeste. "
+        f"expedientes: {m['n_distritos']} obras en {m['n_localidades']} distritos de la "
+        f"Gerencia Zona Oeste"
+        + (f" y {m['devueltas_n']} obras devueltas sin distrito asignado. " if m['devueltas_n'] else ". ") +
         f"El monto oficial total asciende a {money(m['tot_of'])} y el monto adjudicado a "
         f"{money(m['tot_adj'])}, con un ahorro global de {money(m['dif_total'])} "
         f"({pct(m['dif_pct'])} del presupuesto oficial). "
         f"El distrito con mayor cantidad de obras es {top[0]} con {top[1]['n']} obras "
-        f"({pct(top[1]['n'] / m['n'] * 100 if m['n'] else 0)}). "
+        f"({pct(top[1]['n'] / m['n_distritos'] * 100 if m['n_distritos'] else 0)}). "
 
     )
     if m["ahorro_medio"] is not None:
@@ -835,7 +848,8 @@ def construir(rows: list[dict], meta: dict, anio: str | None = None,
     hdr = ["Indicador", "Valor", "Detalle"]
     filas = [
         ["Obras", str(m["n"]),
-         f"{m['n_expedientes']} expedientes · {m['n_localidades']} distritos"],
+         f"{m['n_expedientes']} expedientes · {m['n_localidades']} distritos"
+         + (f" · {m['devueltas_n']} devueltas" if m['devueltas_n'] else "")],
         ["Monto oficial", money(m["tot_of"]), "presupuesto de referencia"],
         ["Monto adjudicado", money(m["tot_adj"]), f"{m['n_con_adj']} obras con adjudicación"],
         ["Ahorro total", money(m["dif_total"]), f"{pct(m['dif_pct'])} del monto oficial"],
@@ -855,8 +869,9 @@ def construir(rows: list[dict], meta: dict, anio: str | None = None,
     # ------------------------------------------------------------------
     titulo_seccion(doc, "2", "Obras por distrito")
     items = [(k, v["n"], _color_distrito(k, i)) for i, (k, v) in enumerate(dist)]
-    imagen(doc, graf_dona_referencias(items, centro=str(m["n"]), sub="obras",
-                                      ancho=7.0, alto=2.5), 16.5)
+    if items:
+        imagen(doc, graf_dona_referencias(items, centro=str(m["n_distritos"]), sub="obras",
+                                         ancho=7.0, alto=2.5), 16.5)
     nota(doc, "Figura 1. Participación de cada distrito sobre el total de obras.")
 
     subtitulo(doc, "Detalle por distrito")
@@ -864,7 +879,7 @@ def construir(rows: list[dict], meta: dict, anio: str | None = None,
     for k, v in dist:
         ah = statistics.mean(v["ahorros"]) if v["ahorros"] else None
         filas.append([
-            G.distrito_label(k), str(v["n"]), pct(v["n"] / m["n"] * 100 if m["n"] else 0),
+            G.distrito_label(k), str(v["n"]), pct(v["n"] / m["n_distritos"] * 100 if m["n_distritos"] else 0),
             money(v["of"]), pct(v["of"] / m["tot_of"] * 100 if m["tot_of"] else 0),
             money(v["adj"]) if v["adj"] else "—",
             pct(ah) if ah is not None else "—",
@@ -878,18 +893,20 @@ def construir(rows: list[dict], meta: dict, anio: str | None = None,
                          "right", "right"), size=8)
     nota(doc, "Los porcentajes de ahorro se calculan sólo sobre obras con monto adjudicado.")
 
-    imagen(doc, graf_barras_h(
-        [(k, v["of"], _color_distrito(k, i), "$ " + mm(v["of"]))
-         for i, (k, v) in enumerate(sorted(m["por_distrito"].items(),
-                                           key=lambda kv: -kv[1]["of"]))],
-        "", 6.7, alto=0.62 * len(m["por_distrito"]) + 1.0), 17.0)
+    por_of = sorted(m["por_distrito"].items(), key=lambda kv: -kv[1]["of"])
+    if por_of:
+        imagen(doc, graf_barras_h(
+            [(k, v["of"], _color_distrito(k, i), "$ " + mm(v["of"]))
+             for i, (k, v) in enumerate(por_of)],
+            "", 6.7, alto=0.62 * len(por_of) + 1.0), 17.0)
     nota(doc, "Figura 2. Importe licitado acumulado en cada distrito.")
 
     # ------------------------------------------------------------------
     # 3 · Estados
     # ------------------------------------------------------------------
     titulo_seccion(doc, "3", "Estado de las obras")
-    est = sorted(m["por_estado"].items(), key=lambda kv: -kv[1]["n"])
+    est = sorted([(k, v) for k, v in m["por_estado"].items() if v["n"]],
+                 key=lambda kv: -kv[1]["n"])
     items = [(ETIQUETA_ESTADO.get(k, k), v["n"], COLOR_ESTADO.get(k, PALETA[i % len(PALETA)]))
              for i, (k, v) in enumerate(est)]
     imagen(doc, graf_dona(items, pct(m["n_finalizadas"] / m["n"] * 100 if m["n"] else 0, 0),
@@ -898,14 +915,23 @@ def construir(rows: list[dict], meta: dict, anio: str | None = None,
               "cantidad y porcentaje dentro de cada porción, con la referencia al costado.")
 
     filas = [[ETIQUETA_ESTADO.get(k, k), str(v["n"]),
-              pct(v["n"] / m["n"] * 100 if m["n"] else 0), money(v["of"]),
+              pct(v["n"] / m["n_distritos"] * 100 if m["n_distritos"] else 0), money(v["of"]),
               money(v["adj"]) if v["adj"] else "—",
               money(v["of"] - v["adj"]) if v["adj"] else "—"]
              for k, v in est]
+    # Las obras devueltas sin distrito no son un distrito: fila aparte, fuera de
+    # los porcentajes por distrito.
+    if m["devueltas_n"] and sum(1 for r in m["devueltas"] if r["estado"] == "DEVUELTO"):
+        filas.append([G.DEVUELTAS, str(m["devueltas_n"]), "—",
+                      money(sum(r["monto_oficial"] or 0 for r in m["devueltas"])), "—", "—"])
     tabla_datos(doc, ["Estado", "Obras", "% obras", "Monto oficial", "Monto adjudicado", "Ahorro"],
                 filas, anchos=[3.6, 1.7, 1.9, 3.4, 3.4, 3.0],
                 alinear=("left", "right", "right", "right", "right", "right"),
                 limite_texto=24)
+    if m["devueltas_n"]:
+        nota(doc, f"Las {m['devueltas_n']} obras devueltas sin distrito asignado se "
+                  "informan aparte: no forman parte de ningún distrito y no inciden en "
+                  "los porcentajes por distrito.")
 
     obs = Counter(motivo_corto(r["observacion"]) for r in rows if r.get("observacion"))
     obs.pop("", None)
@@ -928,7 +954,11 @@ def construir(rows: list[dict], meta: dict, anio: str | None = None,
     for k, v in m["por_distrito"].items():
         for ek, ev in v["estados"].items():
             datos[(k, ETIQUETA_ESTADO.get(ek, ek))] = ev
-    filas = [[k] + [str(datos.get((k, c), 0)) for c in cols] for k, _ in dist]
+    filas = [[G.distrito_label(k)] + [str(datos.get((k, c), 0)) for c in cols] for k, _ in dist]
+    # Fila aparte con las obras devueltas (celda de distrito vacía).
+    if m["devueltas_n"]:
+        dev_est = Counter(r["estado"] for r in m["devueltas"])
+        filas.append([G.DEVUELTAS] + [str(dev_est.get(k, 0)) for k, _ in est])
     tabla_datos(doc, ["Distrito"] + cols, filas,
                 anchos=[3.4] + [round(13.6 / max(1, len(cols)), 2)] * len(cols),
                 alinear=("left",) + tuple("right" for _ in cols))
@@ -952,7 +982,7 @@ def construir(rows: list[dict], meta: dict, anio: str | None = None,
           "#198754", pct(statistics.mean(v["ahorros"])) if v["ahorros"] else "—")
          for k, v in sorted(m["por_distrito"].items(),
                             key=lambda kv: -(statistics.mean(kv[1]["ahorros"])
-                                             if kv[1]["ahorros"] else 0))],
+                                             if kv[1]["ahorros"] else 0)) if v["ahorros"]],
         "", 6.7, alto=0.62 * len(m["por_distrito"]) + 1.0), 17.0)
     nota(doc, "Figura 4. Promedio de (oficial − adjudicado) / oficial por distrito; "
               "cada barra lleva el porcentaje.")

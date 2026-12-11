@@ -97,7 +97,7 @@ const DISTRITOS = [
   { nombre: "María Grande", id: "dist-mgrande" },
 ];
 // Bloque aparte: filas con la celda «Distrito» vacía (proyectos devueltos).
-const SIN_DISTRITO = "Devueltos sin distrito";
+const SIN_DISTRITO = "Obras devueltas";
 const distritoFila = (o) =>
   (o.distrito_vacio || !String(o.distrito || "").trim()) ? SIN_DISTRITO : o.distrito;
 /** Alias con el nombre que usa `metrics.js` (misma regla). */

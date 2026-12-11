@@ -9,7 +9,7 @@ import {
   metrics, detectarAnio, money, mm, pct, num, fechaAR, corta,
   ETIQUETA_ESTADO, COLOR_ESTADO, COLOR_TIPO, PALETA, MESES,
   distOrdenado, estadoOrdenado, CATEGORIAS, CATEGORIAS_MANTENIMIENTO, CATEGORIAS_DISTRIBUCION,
-  colorDistrito, distritoLabel,
+  colorDistrito, distritoLabel, SIN_DISTRITO,
   GRUPOS, GRUPO_COLOR,
   CATEGORIA_COLOR, CATEGORIA_DETALLE, CAT_LABEL,
   categoria, motivoCorto,
@@ -260,7 +260,10 @@ export function buildInforme(rows, meta, titulo, opciones = {}) {
   const chartSrc = opciones.chartSrc || "vendor/chart.umd.js";
   const distritos = Array.isArray(opciones.distritos) ? opciones.distritos : null;
   // Informe de un solo distrito: se aclara en el título y el subtítulo.
-  if (distritos && distritos.length === 1) titulo = `Informe de obras · Distrito ${distritos[0]}`;
+  if (distritos && distritos.length === 1) {
+    titulo = distritos[0] === SIN_DISTRITO ? `Informe de obras · ${SIN_DISTRITO}`
+      : `Informe de obras · Distrito ${distritos[0]}`;
+  }
   const m = metrics(rows);
   const anio = detectarAnio(rows, meta);
   const dist = distOrdenado(m);
@@ -308,7 +311,7 @@ export function buildInforme(rows, meta, titulo, opciones = {}) {
   });
 
   const filasDist = dist.map(([k, v]) => [
-    `<strong>${esc(distritoLabel(k))}</strong>`, num(v.n), pct(v.n / m.n * 100),
+    `<strong>${esc(distritoLabel(k))}</strong>`, num(v.n), pct(v.n / m.nDistritos * 100),
     money(v.of), pct(v.of / m.totOf * 100), money(v.adj || null),
     pct(media(v.ahorros)), pct(v.nFin / v.n * 100),
   ]);
@@ -323,11 +326,21 @@ export function buildInforme(rows, meta, titulo, opciones = {}) {
 
   const filasEst = est.map(([k, v]) => [
     `<span class="chip" style="background:${COLOR_ESTADO[k] || "#adb5bd"}">${esc(ETIQUETA_ESTADO[k] || k)}</span>`,
-    num(v.n), pct(v.n / m.n * 100), money(v.of), money(v.adj || null),
+    num(v.n), pct(v.n / m.nDistritos * 100), money(v.of), money(v.adj || null),
     v.adj ? money(v.of - v.adj) : "—",
   ]);
+  // Las obras devueltas sin distrito no son un distrito: fila aparte, sin %.
+  if (m.devueltas.length) {
+    const ofDev = m.devueltas.reduce((a, r) => a + (r.monto_oficial || 0), 0);
+    filasEst.push([`<span class="chip" style="background:#94a3b8">${esc(SIN_DISTRITO)}</span>`,
+      num(m.devueltas.length), "—", money(ofDev), "—", "—"]);
+  }
   const tablaEst = tabla(["Estado", "Obras", "% obras", "Monto oficial", "Monto adjudicado", "Ahorro"],
-    filasEst, "t-datos", { 1: "num", 2: "num", 3: "num", 4: "num", 5: "num" });
+    filasEst, "t-datos", { 1: "num", 2: "num", 3: "num", 4: "num", 5: "num" })
+    + (m.devueltas.length
+      ? `<p class="nota-fig">Las ${m.devueltas.length} obras devueltas tienen la celda «Distrito» `
+        + `vacía: no pertenecen a ningún distrito y no entran en los porcentajes por distrito.</p>`
+      : "");
 
   // motivos de devolución
   const obs = {};
@@ -344,12 +357,19 @@ export function buildInforme(rows, meta, titulo, opciones = {}) {
     datosHeat[`${k}|${ETIQUETA_ESTADO[ek] || ek}`] = ev;
   }
   const vmax = Math.max(1, ...Object.values(datosHeat));
-  const heatRows = dist.map(([k]) => `<tr><td><strong>${esc(k)}</strong></td>${cols.map((c) => {
-    const v = datosHeat[`${k}|${c}`] || 0;
+  const filaHeat = (nombre, vals) => `<tr><td><strong>${esc(nombre)}</strong></td>${cols.map((c, i) => {
+    const v = vals[i];
     const alfa = 0.06 + 0.9 * (v / vmax);
     const color = alfa > 0.55 ? "#fff" : "#1c2333";
     return `<td class="heat" style="background:rgba(13,110,253,${alfa.toFixed(2)});color:${color}">${v}</td>`;
-  }).join("")}</tr>`).join("");
+  }).join("")}</tr>`;
+  const heatRows = dist.map(([k]) => filaHeat(distritoLabel(k),
+    cols.map((c) => datosHeat[`${k}|${c}`] || 0))).join("")
+    // Fila aparte con las obras devueltas (celda de distrito vacía).
+    + (m.devueltas.length
+      ? filaHeat(SIN_DISTRITO, cols.map((c) => m.devueltas.filter((r) =>
+        (ETIQUETA_ESTADO[r.estado] || r.estado) === c).length))
+      : "");
   const heat = `<div class="tabla-wrap"><table class="t-datos heat"><thead><tr><th>Distrito</th>
     ${cols.map((c) => `<th class="num">${esc(c)}</th>`).join("")}</tr></thead><tbody>${heatRows}</tbody></table></div>`;
 
@@ -621,8 +641,9 @@ export function buildInforme(rows, meta, titulo, opciones = {}) {
         montos; las restantes (${m.n - m.nConAdj}) no tienen adjudicación y quedan fuera de los
         porcentajes de ahorro.</li>
     <li><strong>Distrito:</strong> columna «Distrito» del listado (${dist.map(([k]) => esc(k)).join(", ")}).
-        Las filas con esa celda vacía son proyectos devueltos y se informan en el bloque
-        «Devueltos sin distrito»: no se le asignan al distrito de la fila anterior.</li>
+        Las filas con esa celda vacía son <strong>obras devueltas</strong> y se informan en un
+        bloque aparte, fuera de los gráficos por distrito: no se le asignan al distrito de la
+        fila anterior ni cuentan en los porcentajes por distrito.</li>
     <li><strong>Clasificación:</strong> el <em>código</em> manda. Código MMTO = mantenimiento
         (refuerzo, remodelación, reemplazo, postes, columnas, bases, fundaciones…); si en la
         descripción sólo aparecen poda/árboles es <em>Podas</em> y si sólo aparecen limpieza,
@@ -649,7 +670,11 @@ export function buildInforme(rows, meta, titulo, opciones = {}) {
   <span class="badge">Generado el ${new Date().toLocaleString("es-AR", { dateStyle: "short", timeStyle: "short" })} · ${m.n} obras · ${m.nExpedientes} expedientes</span>
 </div></header>
 <div class="wrap">
-  ${soloDistrito ? `<p style="border-left:4px solid #c2410c;background:#fff7ed;padding:10px 14px;border-radius:8px;font-size:13px;color:#7c2d12;margin:0 0 14px">
+  ${soloDistrito === SIN_DISTRITO ? `<p style="border-left:4px solid #94a3b8;background:#f8fafc;padding:10px 14px;border-radius:8px;font-size:13px;color:#334155;margin:0 0 14px">
+    <strong>${esc(SIN_DISTRITO)}:</strong> son las ${m.n} filas del listado con la celda «Distrito»
+    vacía. No pertenecen a ningún distrito: no se le asignan al distrito de la fila anterior y no
+    forman parte de los gráficos ni de los porcentajes por distrito.</p>`
+  : soloDistrito ? `<p style="border-left:4px solid #c2410c;background:#fff7ed;padding:10px 14px;border-radius:8px;font-size:13px;color:#7c2d12;margin:0 0 14px">
     <strong>Informe del distrito ${esc(soloDistrito)}:</strong> incluye las ${m.n} obras que
     tienen «${esc(soloDistrito)}» en la columna «Distrito» del listado. Las filas con esa celda
     vacía son proyectos devueltos y no se asignan a ningún distrito.</p>` : ""}
@@ -680,6 +705,14 @@ export function buildInforme(rows, meta, titulo, opciones = {}) {
     ${card("Motivos de devolución / cierre", obsHTML, "Observaciones registradas en las obras devueltas.")}
   </div>
   ${card("Matriz distrito × estado", heat, "Cantidad de obras en cada combinación. El color indica concentración.")}
+  ${m.devueltas.length ? card(`${SIN_DISTRITO} (${m.devueltas.length})`,
+    tabla(["Expte", "Código", "Obra", "Categoría", "Estado", "Monto oficial", "Cargada"],
+      m.devueltas.map((r) => [esc(r.expte), esc(r.codigo), esc(corta(r.descripcion || "—", 46)),
+        esc(CAT_LABEL[categoria(r, r._cat)] || categoria(r, r._cat) || "—"),
+        esc(ETIQUETA_ESTADO[r.estado] || r.estado), money(r.monto_oficial), fechaAR(r.fecha_carga)]),
+      "t-datos", { 5: "num" }),
+    "Filas del listado con la celda «Distrito» vacía: no se asignan al distrito de la fila "
+    + "anterior y no forman parte de los gráficos ni de los porcentajes por distrito.") : ""}
 
   <h2 class="sec">3 · Monto oficial vs. monto adjudicado</h2>
   ${card("Ahorro medio por distrito", `<div class="chart-box"><canvas id="chAhorroDist"></canvas></div>`,
