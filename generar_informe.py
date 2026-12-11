@@ -179,6 +179,11 @@ def grupo(r: dict) -> str:
     return "Inversión" if c == "Inversión" else "Mantenimiento"
 
 
+def distrito_label(k: str) -> str:
+    """«Devueltos sin distrito» → «Sin distrito» (nombre corto para tablas)."""
+    return "Sin distrito" if k == "Devueltos sin distrito" else k
+
+
 def cat_label(k: str) -> str:
     """Etiqueta corta para las categorías en los gráficos."""
     return {
@@ -916,7 +921,7 @@ def build_html(rows: list[dict], meta: dict, titulo: str) -> str:
     for k, v in dist:
         ahorro = statistics.mean(v["ahorros"]) if v["ahorros"] else None
         filas_dist.append([
-            f"<strong>{esc(k)}</strong>",
+            f"<strong>{esc(distrito_label(k))}</strong>",
             f'{v["n"]}',
             pct(share(v["n"], m["n"])),
             money(v["of"]),

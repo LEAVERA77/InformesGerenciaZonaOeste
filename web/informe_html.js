@@ -9,7 +9,7 @@ import {
   metrics, detectarAnio, money, mm, pct, num, fechaAR, corta,
   ETIQUETA_ESTADO, COLOR_ESTADO, COLOR_TIPO, PALETA, MESES,
   distOrdenado, estadoOrdenado, CATEGORIAS, CATEGORIAS_MANTENIMIENTO, CATEGORIAS_DISTRIBUCION,
-  colorDistrito,
+  colorDistrito, distritoLabel,
   GRUPOS, GRUPO_COLOR,
   CATEGORIA_COLOR, CATEGORIA_DETALLE, CAT_LABEL,
   categoria, motivoCorto,
@@ -280,7 +280,7 @@ export function buildInforme(rows, meta, titulo, opciones = {}) {
   /* ------------------------------------------------- 1. Distritos */
   // Dona de distritos con las referencias de cada porción alrededor del anillo.
   const cfgDist = donaConValores(
-    dist.map(([k]) => k), dist.map(([, v]) => v.n),
+    dist.map(([k]) => distritoLabel(k)), dist.map(([, v]) => v.n),
     dist.map(([k], i) => colorDistrito(k, i)), m.n);
   cfgDist.options.leyendaAlrededor = true;
   cfgDist.options.radius = "58%";
@@ -291,7 +291,7 @@ export function buildInforme(rows, meta, titulo, opciones = {}) {
   addChart("chDistMonto", {
     type: "bar",
     data: {
-      labels: [...dist].sort((a, b) => b[1].of - a[1].of).map(([k]) => k),
+      labels: [...dist].sort((a, b) => b[1].of - a[1].of).map(([k]) => distritoLabel(k)),
       datasets: [{
         data: [...dist].sort((a, b) => b[1].of - a[1].of).map(([, v]) => v.of),
         backgroundColor: [...dist].sort((a, b) => b[1].of - a[1].of)
@@ -306,7 +306,7 @@ export function buildInforme(rows, meta, titulo, opciones = {}) {
   });
 
   const filasDist = dist.map(([k, v]) => [
-    `<strong>${esc(k)}</strong>`, num(v.n), pct(v.n / m.n * 100),
+    `<strong>${esc(distritoLabel(k))}</strong>`, num(v.n), pct(v.n / m.n * 100),
     money(v.of), pct(v.of / m.totOf * 100), money(v.adj || null),
     pct(media(v.ahorros)), pct(v.nFin / v.n * 100),
   ]);

@@ -13,7 +13,7 @@ import {
   money, mm, pct, num, fechaAR, corta, metrics, detectarAnio,
   ETIQUETA_ESTADO, COLOR_ESTADO, COLOR_TIPO, PALETA, MESES,
   CATEGORIAS, CATEGORIAS_DISTRIBUCION, GRUPOS, GRUPO_COLOR, CATEGORIA_COLOR, CAT_LABEL,
-  categoria, grupo, motivoCorto, colorDistrito,
+  categoria, grupo, motivoCorto, colorDistrito, distritoLabel,
   distOrdenado, estadoOrdenado,
 } from "./metrics.js";
 
@@ -671,7 +671,7 @@ export async function buildDocx(rows, meta, opciones = {}) {
 
   /* ----------------------------------------------------- portada */
   const fichas = [
-    ["OBRAS / SUB-OBRAS", `${m.n}`, `${m.nExpedientes} expedientes · ${m.nLocalidades} distritos`],
+    ["OBRAS / SUB-OBRAS", `${m.n}`, `${m.nExpedientes} expedientes · ${m.nLocalidades} ${m.nLocalidades === 1 ? "distrito" : "distritos"}`],
     ["MONTO OFICIAL", money(m.totOf), "valor de referencia licitado"],
     ["MONTO ADJUDICADO", money(m.totAdj), `${m.nConAdj} obras con adjudicación`],
     ["AHORRO TOTAL", money(m.difTotal), `${pct(m.difPct)} del monto oficial`],
@@ -706,8 +706,16 @@ export async function buildDocx(rows, meta, opciones = {}) {
     })),
   });
 
-  const pngPortada = await graficoDonaReferencias(
-    dist.map(([k, v]) => ({ label: k, value: v.n, color: colorDistrito(k) })), m.n);
+  // Informe de un solo distrito: la portada muestra las categorías, no una
+  // dona de una sola porción (que no aporta nada).
+  const catsPortada = CATEGORIAS
+    .filter((k) => m.porCategoria[k] && m.porCategoria[k].n)
+    .map((k) => ({ label: CAT_LABEL[k] || k, value: m.porCategoria[k].n,
+      color: CATEGORIA_COLOR[k] || "#ADB5BD" }));
+  const pngPortada = (dist.length === 1 && catsPortada.length)
+    ? grafDonaLista(catsPortada, { anchoCm: 15.0, altoCm: 7.0, centro: String(m.n) })
+    : await graficoDonaReferencias(
+      dist.map(([k, v]) => ({ label: distritoLabel(k), value: v.n, color: colorDistrito(k) })), m.n);
 
   const PROP_A4 = {
     page: {
@@ -784,11 +792,15 @@ export async function buildDocx(rows, meta, opciones = {}) {
   // 1 · Resumen
   const topDist = dist[0] || ["—", { n: 0 }];
   const resumen =
-    `El listado reúne ${m.n} sub-obras correspondientes a ${m.nExpedientes} expedientes, distribuidas en ` +
-    `${m.nLocalidades} distritos de la Gerencia Zona Oeste. El monto oficial total asciende a ${money(m.totOf)} y el ` +
-    `monto adjudicado a ${money(m.totAdj)}, con un ahorro global de ${money(m.difTotal)} (${pct(m.difPct)} del presupuesto ` +
-    `oficial). El distrito con mayor cantidad de obras es ${topDist[0]} con ${topDist[1].n} sub-obras ` +
-    `(${pct(topDist[1].n / m.n * 100)}). ` +
+    (unDistrito
+      ? `El distrito ${unDistrito} reúne ${m.n} sub-obras correspondientes a ${m.nExpedientes} expedientes de la ` +
+        `Gerencia Zona Oeste. El monto oficial total asciende a ${money(m.totOf)} y el monto adjudicado a ` +
+        `${money(m.totAdj)}, con un ahorro global de ${money(m.difTotal)} (${pct(m.difPct)} del presupuesto oficial). `
+      : `El listado reúne ${m.n} sub-obras correspondientes a ${m.nExpedientes} expedientes, distribuidas en ` +
+        `${m.nLocalidades} distritos de la Gerencia Zona Oeste. El monto oficial total asciende a ${money(m.totOf)} y el ` +
+        `monto adjudicado a ${money(m.totAdj)}, con un ahorro global de ${money(m.difTotal)} (${pct(m.difPct)} del presupuesto ` +
+        `oficial). El distrito con mayor cantidad de obras es ${topDist[0]} con ${topDist[1].n} sub-obras ` +
+        `(${pct(topDist[1].n / m.n * 100)}). `) +
     (unDistrito
       ? `El informe cubre sólo el distrito ${unDistrito}: se incluyen las filas con «${unDistrito}» ` +
         `en la columna «Distrito» del listado; las que tienen esa celda vacía son proyectos ` +
@@ -804,7 +816,7 @@ export async function buildDocx(rows, meta, opciones = {}) {
   cuerpo.push(seccion("1", "Resumen ejecutivo"));
   cuerpo.push(parrafo(resumen, { size: 10, after: 160 }));
   cuerpo.push(tabla(["Indicador", "Valor", "Detalle"], [
-    ["Obras / sub-obras", num(m.n), `${m.nExpedientes} expedientes · ${m.nLocalidades} distritos`],
+    ["Obras / sub-obras", num(m.n), `${m.nExpedientes} expedientes · ${m.nLocalidades} ${m.nLocalidades === 1 ? "distrito" : "distritos"}`],
     ["Monto oficial", money(m.totOf), "presupuesto de referencia"],
     ["Monto adjudicado", money(m.totAdj), `${m.nConAdj} obras con adjudicación`],
     ["Ahorro total", money(m.difTotal), `${pct(m.difPct)} del monto oficial`],
@@ -817,15 +829,15 @@ export async function buildDocx(rows, meta, opciones = {}) {
   // 2 · Distritos
   cuerpo.push(seccion("2", "Obras por distrito"));
   cuerpo.push(imagen(await graficoDonaReferencias(
-    dist.map(([k, v]) => ({ label: k, value: v.n, color: colorDistrito(k) })), m.n), 16.0, 8.6));
+    dist.map(([k, v]) => ({ label: distritoLabel(k), value: v.n, color: colorDistrito(k) })), m.n), 16.0, 8.6));
   cuerpo.push(notaFigura("Figura 1. Participación de cada distrito sobre el total de sub-obras."));
   cuerpo.push(subtitulo("Detalle por distrito"));
   cuerpo.push(tabla(
     ["Distrito", "Obras", "% obras", "Monto oficial", "% monto", "Monto adjudicado", "Ahorro", "% final."],
     dist.map(([k, v]) => [
-      k, num(v.n), pct(v.n / m.n * 100), money(v.of), pct(v.of / m.totOf * 100),
+      distritoLabel(k), num(v.n), pct(v.n / m.n * 100), money(v.of), pct(v.of / m.totOf * 100),
       v.adj ? money(v.adj) : "—", pct(media(v.ahorros)), pct(v.nFin / v.n * 100),
-    ]), [3.0, 1.4, 1.6, 2.9, 1.5, 2.9, 2.0, 1.7], ["l", "r", "r", "r", "r", "r", "r", "r"], 8, 24));
+    ]), [3.6, 1.3, 1.5, 2.8, 1.4, 2.8, 1.9, 1.5], ["l", "r", "r", "r", "r", "r", "r", "r"], 8, 24));
   cuerpo.push(notaFigura("Los porcentajes de ahorro se calculan sólo sobre obras con monto adjudicado."));
 
   const porOf = [...dist].sort((a, b) => b[1].of - a[1].of);
@@ -860,7 +872,7 @@ export async function buildDocx(rows, meta, opciones = {}) {
   }
 
   const cols = est.map(([k]) => ETIQUETA_ESTADO[k] || k);
-  const filasHeat = dist.map(([k, v]) => [k, ...cols.map((c) => {
+  const filasHeat = dist.map(([k, v]) => [distritoLabel(k), ...cols.map((c) => {
     const ek = Object.keys(v.estados).find((e) => (ETIQUETA_ESTADO[e] || e) === c);
     return num(ek ? v.estados[ek] : 0);
   })]);

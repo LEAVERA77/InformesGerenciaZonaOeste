@@ -849,7 +849,7 @@ def construir(rows: list[dict], meta: dict, anio: str | None = None,
     for k, v in dist:
         ah = statistics.mean(v["ahorros"]) if v["ahorros"] else None
         filas.append([
-            k, str(v["n"]), pct(v["n"] / m["n"] * 100 if m["n"] else 0),
+            G.distrito_label(k), str(v["n"]), pct(v["n"] / m["n"] * 100 if m["n"] else 0),
             money(v["of"]), pct(v["of"] / m["tot_of"] * 100 if m["tot_of"] else 0),
             money(v["adj"]) if v["adj"] else "—",
             pct(ah) if ah is not None else "—",

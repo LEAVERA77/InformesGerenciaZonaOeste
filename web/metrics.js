@@ -273,6 +273,9 @@ const median = (a) => {
 };
 
 /* ---------------------------------------------------------------- distritos */
+/** Nombre para mostrar: «Devueltos sin distrito» → «Sin distrito». */
+export const distritoLabel = (d) => (d === "Devueltos sin distrito" ? "Sin distrito" : d);
+
 /**
  * Etiqueta de las filas con la celda «Distrito» vacía en el listado: son
  * proyectos devueltos y no se asignan a ningún distrito.
