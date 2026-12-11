@@ -275,7 +275,27 @@ const grafDona = (items, opciones = {}) => {
       plugins: {
         legend: {
           display: leyenda, position: "right",
-          labels: { boxWidth: 11, boxHeight: 11, padding: 9, font: { size: 10.5 }, color: "#374151" },
+          labels: {
+            boxWidth: 11, boxHeight: 11, padding: 9,
+            font: { size: 10 }, color: "#374151",
+            // la referencia lleva siempre la cantidad y el porcentaje
+            generateLabels(chart) {
+              const ds = chart.data.datasets[0];
+              return chart.data.labels.map((lab, i) => {
+                const v = ds.data[i] || 0;
+                const sh = total ? v / total * 100 : 0;
+                return {
+                  text: `${lab}: ${num(v)} (${pct(sh, sh >= 10 ? 0 : 1)})`,
+                  fillStyle: ds.backgroundColor[i],
+                  strokeStyle: ds.backgroundColor[i],
+                  fontColor: "#374151",
+                  lineWidth: 0,
+                  hidden: false,
+                  index: i,
+                };
+              });
+            },
+          },
         },
         tooltip: { enabled: false },
       },
@@ -301,26 +321,6 @@ const grafDona = (items, opciones = {}) => {
         ctx.fillText(num(valor), x, y - 8);
         ctx.font = "600 10.5px system-ui, sans-serif";
         ctx.fillText(pct(p, p >= 10 ? 0 : 1), x, y + 8);
-      } else {
-        // porciones chicas: referencia afuera con línea guía y texto alineado,
-        // para que no se encime con el anillo ni con la leyenda
-        const derecha = Math.cos(ang) >= 0;
-        const r0 = arco.outerRadius + 5;
-        const x1 = arco.x + Math.cos(ang) * r0;
-        const y1 = arco.y + Math.sin(ang) * r0;
-        const x2 = arco.x + (derecha ? 1 : -1) * (arco.outerRadius + 26);
-        ctx.strokeStyle = chart.data.datasets[0].backgroundColor[i];
-        ctx.lineWidth = 1.3;
-        ctx.beginPath();
-        ctx.moveTo(x1, y1);
-        ctx.lineTo(x2, y1);
-        ctx.lineTo(x2 + (derecha ? 14 : -14), y1);
-        ctx.stroke();
-        ctx.fillStyle = "#475569";
-        ctx.font = "700 10.5px system-ui, sans-serif";
-        ctx.textAlign = derecha ? "left" : "right";
-        ctx.textBaseline = "middle";
-        ctx.fillText(`${num(valor)} · ${pct(p, 1)}`, x2 + (derecha ? 18 : -18), y1);
       }
     });
     ctx.restore();
