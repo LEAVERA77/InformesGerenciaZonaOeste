@@ -9,6 +9,7 @@ import {
   metrics, detectarAnio, money, mm, pct, num, fechaAR, corta,
   ETIQUETA_ESTADO, COLOR_ESTADO, COLOR_TIPO, PALETA, MESES,
   distOrdenado, estadoOrdenado, CATEGORIAS, CATEGORIAS_MANTENIMIENTO, CATEGORIAS_DISTRIBUCION,
+  colorDistrito,
   GRUPOS, GRUPO_COLOR,
   CATEGORIA_COLOR, CATEGORIA_DETALLE, CAT_LABEL,
   categoria, motivoCorto,
@@ -67,6 +68,107 @@ function donaConValores(labels, values, colors, total) {
     },
   };
 }
+
+
+/** Plugin de Chart.js: referencias de la dona alrededor del anillo.
+    Cada porción lleva su nombre y su valor unidos por una línea guía; las
+    referencias se reparten arriba/abajo y a los costados para no pisarse. */
+const PLUGIN_REFERENCIAS = function () {
+  return {
+    id: "referencias",
+    afterDatasetsDraw(chart) {
+      const { ctx } = chart;
+      const meta = chart.getDatasetMeta(0);
+      const datos = chart.data.datasets[0].data;
+      const total = datos.reduce((a, b) => a + b, 0) || 1;
+      const arcos = meta.data;
+      if (!arcos || !arcos.length) return;
+      const cx = arcos[0].x, cy = arcos[0].y, r = arcos[0].outerRadius;
+      const W = chart.width, H = chart.height;
+      const pad = 10;
+      ctx.save();
+      ctx.font = "600 11.5px system-ui, sans-serif";
+      const items = arcos.map((a, i) => {
+        const ang = (a.startAngle + a.endAngle) / 2;
+        const texto = `${chart.data.labels[i]} · ${num(datos[i])} (${pct(datos[i] / total * 100)})`;
+        return {
+          i, ang, texto,
+          color: chart.data.datasets[0].backgroundColor[i],
+          w: ctx.measureText(texto).width + 12,
+          sx: cx + Math.cos(ang) * (r + 3),
+          sy: cy + Math.sin(ang) * (r + 3),
+          lado: Math.cos(ang) >= 0 ? 1 : -1,
+          y: cy + Math.sin(ang) * (r + 3),
+        };
+      });
+      const sep = 17;
+      const acomodar = (lista) => {
+        lista.sort((a, b) => a.y - b.y);
+        let prev = pad + 8;
+        lista.forEach((it) => { it.y = Math.max(it.y, prev); prev = it.y + sep; });
+        const ult = lista.length ? lista[lista.length - 1].y : 0;
+        if (ult > H - pad) {
+          const exceso = ult - (H - pad);
+          const primero = lista[0].y;
+          if (primero - exceso >= pad + 8 || lista.length > 1) {
+            // recomprimir el bloque para que entre completo
+            const desde = lista[0].y, hasta = ult;
+            const factor = hasta > desde ? ((H - pad) - (pad + 8)) / (hasta - desde) : 0;
+            lista.forEach((it) => { it.y = (pad + 8) + (it.y - desde) * factor; });
+          } else {
+            lista.forEach((it) => { it.y -= exceso; });
+          }
+        } else {
+          // centrar el bloque a la altura del anillo
+          const desde = lista.length ? lista[0].y : 0;
+          const hasta = ult;
+          const centroBloque = (desde + hasta) / 2;
+          const corrimiento = Math.min(Math.max(cy - centroBloque, pad + 8 - desde), (H - pad) - hasta);
+          lista.forEach((it) => { it.y += corrimiento; });
+        }
+      };
+      const izq = items.filter((i) => i.lado < 0);
+      const der = items.filter((i) => i.lado > 0);
+      acomodar(izq); acomodar(der);
+      items.forEach((it) => {
+        const derecha = it.lado > 0;
+        // las referencias van pegadas al anillo, con una línea guía corta
+        const xPunto = derecha ? cx + r + 34 : cx - r - 34;
+        const xCodo = cx + (r + 12) * (derecha ? 1 : -1);
+        ctx.strokeStyle = it.color;
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(it.sx, it.sy);
+        ctx.lineTo(xCodo, it.y);
+        ctx.lineTo(xPunto, it.y);
+        ctx.stroke();
+        ctx.fillStyle = it.color;
+        ctx.beginPath();
+        ctx.arc(xPunto, it.y, 3.4, 0, Math.PI * 2);
+        ctx.fill();
+        // el texto se achica (y si hace falta se corta) para no salir del gráfico
+        const espacio = derecha ? W - 8 - (xPunto + 7) : (xPunto - 7) - 8;
+        let fuente = 11.5;
+        let texto = it.texto;
+        ctx.textAlign = derecha ? "left" : "right";
+        ctx.textBaseline = "middle";
+        do {
+          ctx.font = `600 ${fuente}px system-ui, sans-serif`;
+          if (ctx.measureText(texto).width <= espacio) break;
+          if (fuente <= 8.5) {
+            const corte = Math.max(6, Math.floor(texto.length * espacio / ctx.measureText(texto).width) - 1);
+            texto = texto.slice(0, corte).trimEnd() + "…";
+            break;
+          }
+          fuente -= 0.5;
+        } while (fuente > 8);
+        ctx.fillStyle = "#334155";
+        ctx.fillText(texto, derecha ? xPunto + 7 : xPunto - 7, it.y);
+      });
+      ctx.restore();
+    },
+  };
+};
 
 /** Plugin: escribe la cantidad sobre cada barra (gráfico de tramos). */
 const PLUGIN_BARRAS = function () {
@@ -176,16 +278,25 @@ export function buildInforme(rows, meta, titulo, opciones = {}) {
   ].join("");
 
   /* ------------------------------------------------- 1. Distritos */
-  addChart("chDist", donaConValores(
+  // Dona de distritos con las referencias de cada porción alrededor del anillo.
+  const cfgDist = donaConValores(
     dist.map(([k]) => k), dist.map(([, v]) => v.n),
-    dist.map((_, i) => PALETA[i % PALETA.length]), m.n));
+    dist.map(([k], i) => colorDistrito(k, i)), m.n);
+  cfgDist.options.leyendaAlrededor = true;
+  cfgDist.options.radius = "58%";
+  cfgDist.options.cutout = "58%";
+  cfgDist.options.layout = { padding: { top: 6, bottom: 6, left: 8, right: 8 } };
+  cfgDist.options.plugins.legend = { display: false };
+  addChart("chDist", cfgDist);
   addChart("chDistMonto", {
     type: "bar",
     data: {
       labels: [...dist].sort((a, b) => b[1].of - a[1].of).map(([k]) => k),
       datasets: [{
         data: [...dist].sort((a, b) => b[1].of - a[1].of).map(([, v]) => v.of),
-        backgroundColor: "#0d6efd", borderRadius: 6,
+        backgroundColor: [...dist].sort((a, b) => b[1].of - a[1].of)
+          .map(([k], i) => colorDistrito(k, i)),
+        borderRadius: 6,
       }],
     },
     options: {
@@ -508,11 +619,12 @@ export function buildInforme(rows, meta, titulo, opciones = {}) {
         montos; las restantes (${m.n - m.nConAdj}) no tienen adjudicación y quedan fuera de los
         porcentajes de ahorro.</li>
     <li><strong>Distrito:</strong> columna «Distrito» del listado (${dist.map(([k]) => esc(k)).join(", ")}).</li>
-    <li><strong>Clasificación:</strong> la inversión (montaje, tendido o construcción de
-        instalaciones nuevas que se activan e ingresan al activo) no se mezcla con el
-        mantenimiento (refuerzo o remodelación de lo existente), que incluye las podas y las
-        limpiezas de traza. Las filas con código MMTO se cuentan como mantenimiento, no como
-        obras de concurso.</li>
+    <li><strong>Clasificación:</strong> el <em>código</em> manda. Código MMTO = mantenimiento
+        (refuerzo, remodelación, reemplazo, postes, columnas, bases, fundaciones…); si en la
+        descripción sólo aparecen poda/árboles es <em>Podas</em> y si sólo aparecen limpieza,
+        traza o «liberar espacio» es <em>Limpieza de traza</em>. Código de año (25…, 26…): es
+        <em>Inversión</em> si lo pidió la Distribución / ENERSA y <em>Mandatoria</em> si lo pidió
+        un cliente. La inversión no se mezcla con el mantenimiento.</li>
     <li><strong>Privacidad:</strong> el PDF nunca se sube a un servidor; todo el procesamiento
         ocurre en este navegador.</li>
   </ul>`;
@@ -534,7 +646,7 @@ export function buildInforme(rows, meta, titulo, opciones = {}) {
 
   <h2 class="sec">1 · Distribución por distrito</h2>
   <div class="grid g2">
-    ${card("% de obras por distrito", `<div class="chart-box alto"><canvas id="chDist"></canvas></div>`,
+    ${card("% de obras por distrito", `<div class="chart-box dona"><canvas id="chDist"></canvas></div>`,
     "Participación de cada distrito sobre el total de sub-obras del listado.")}
     ${card("Monto oficial por distrito", `<div class="chart-box"><canvas id="chDistMonto"></canvas></div>`,
     "Importe licitado acumulado en cada distrito.")}
@@ -584,14 +696,14 @@ export function buildInforme(rows, meta, titulo, opciones = {}) {
   <h2 class="sec">5 · Evolución y composición</h2>
   ${card("Inversión vs. mandatorias y Secretaría de Energía",
     `<div class="chart-box alto"><canvas id="chGrupo"></canvas></div><div class="sep"></div>${tablaGrupo}`,
-    "Inversión: obra nueva pedida por Distribución, Dist. o ENERSA que se activa y entra al "
-    + "activo, sin mezclarse con el mantenimiento. Mantenimiento: refuerzo o remodelación de lo "
-    + "existente, podas y limpiezas de traza.")}
+    "Mantenimiento (código MMTO), inversión (código de año pedido por la Distribución / ENERSA), "
+    + "obras mandatorias (código de año pedido por un cliente) y Secretaría de Energía: cuatro "
+    + "grupos que no se mezclan.")}
   ${card("Obras cargadas por mes", `<div class="chart-box"><canvas id="chMes"></canvas></div>`,
     "Según la fecha de carga del expediente.")}
   <div class="grid g2">
     ${card("Categoría de las obras", `<div class="chart-box alto"><canvas id="chTipo"></canvas></div>`,
-    `Inversión (obra nueva que se activa) y mantenimiento (refuerzo o remodelación de lo existente), separado en podas y limpieza de traza; más mandatorias y Secretaría de Energía.`)}
+    "Mantenimiento con su detalle de podas y limpieza de traza, inversión, mandatorias y Secretaría de Energía.")}
     ${card("Inversión y mantenimiento por distrito", `<div class="chart-box"><canvas id="chCatDist"></canvas></div>`,
     "Cantidad de obras en cada distrito, separando la inversión (obra nueva) del mantenimiento, las podas y las limpiezas de traza.")}
   </div>
@@ -654,6 +766,7 @@ function conGraficos(html, charts) {
   // funciones llaman a los formateadores del módulo: hay que redefinirlos en
   // el ámbito del informe generado.
   const pluginDonas = `${jsify(PLUGIN_VALORES)}`;
+  const pluginReferencias = `${jsify(PLUGIN_REFERENCIAS)}`;
   const pluginBarras = `${jsify(PLUGIN_BARRAS)}`;
 
   const previos = `const money = ${jsify(money)};
@@ -675,16 +788,18 @@ const corta = ${jsify(corta)};`;
   CHARTS.forEach(function(pair){
     const el = document.getElementById(pair[0]);
     if (!el) return;
-    try {
       const cfg = pair[1];
       const esDona = cfg.type === 'doughnut';
       if (esDona) {
-        cfg.plugins = [(${pluginDonas})()];
+        // dona de distritos: referencias alrededor del anillo; el resto de las
+        // donas llevan el valor sobre cada porción y la leyenda al costado.
+        cfg.plugins = cfg.options && cfg.options.leyendaAlrededor
+          ? [(${pluginReferencias})()]
+          : [(${pluginDonas})()];
       } else if (cfg.type === 'bar' && cfg.options && cfg.options.indexAxis !== 'y') {
         cfg.plugins = [(${pluginBarras})()];
       }
       new Chart(el, cfg);
-    } catch (e) { console.warn('gráfico', pair[0], e); }
   });
 })();
 </script>
@@ -715,6 +830,7 @@ header.hero{background:linear-gradient(135deg,#0b2a5b 0%,#0d6efd 55%,#20c997 130
 .card-sub{margin:0 0 12px;color:var(--muted);font-size:12.5px}
 .chart-box{position:relative;height:260px}
 .chart-box.alto{height:320px}
+.chart-box.dona{height:300px}
 .chart-box canvas{width:100%!important;height:100%!important;display:block}
 .tabla-wrap{overflow:auto;max-height:560px;border:1px solid var(--line);border-radius:12px}
 table{border-collapse:collapse;width:100%;font-size:12.5px;background:#fff}

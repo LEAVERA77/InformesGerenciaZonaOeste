@@ -9,13 +9,13 @@
 import { parsePdf } from "./parse.js";
 import { buildInforme } from "./informe_html.js";
 import { buildDocx } from "./informe_docx.js";
-import { money, mm, pct, num } from "./metrics.js";
+import { money, mm, pct, num, categoria, CAT_LABEL, clasificar, norm } from "./metrics.js";
 
 const CHART_SRC = new URL("./vendor/chart.umd.js", import.meta.url).href;
 
 /* --------------------------------------------------------------- estado */
 let PDFJS = null;
-let estado = { obras: null, meta: null, nombre: "", distritos: [] };
+let estado = { obras: null, meta: null, nombre: "", distritos: [], overrides: {} };
 const $ = (id) => document.getElementById(id);
 
 const pasos = [
@@ -73,7 +73,9 @@ async function procesarArchivo(file) {
 
     if (!obras.length) throw new Error("No se encontraron obras en el PDF. Verificá que sea el listado de la Gerencia Zona Oeste.");
 
-    estado = { obras, meta, nombre: file.name, distritos: distritosElegidos() };
+    obras.forEach((o, i) => { o._id = i; });  // identidad estable para los cambios de categoría
+    estado = { obras, meta, nombre: file.name, distritos: distritosElegidos(), overrides: {} };
+    pintarRevision();
     progreso(4, 92);
     pintarResumen(obras, meta, file.name);
     progreso(4, 100);
@@ -114,7 +116,11 @@ function slug(d) {
 function datosElegidos() {
   const elegidos = estado.distritos && estado.distritos.length ? estado.distritos : DISTRITOS.map((d) => d.nombre);
   const todos = elegidos.length === DISTRITOS.length;
-  const obras = todos ? estado.obras : estado.obras.filter((o) => elegidos.includes(o.distrito));
+  const conCat = (o) => {
+    const c = estado.overrides && estado.overrides[o._id];
+    return c ? { ...o, _cat: c } : o;
+  };
+  const obras = (todos ? estado.obras : estado.obras.filter((o) => elegidos.includes(o.distrito))).map(conCat);
   const meta = { ...estado.meta };
   if (!todos) {
     meta.distritos = elegidos;
@@ -159,11 +165,72 @@ function pintarResumen(obras, meta, nombre) {
     </div>
     <p class="dist-linea">${Object.entries(dist).sort((a, b) => b[1] - a[1])
       .map(([k, v]) => `<span class="pill">${k}: <strong>${v}</strong> (${pct(v / obras.length * 100)})</span>`).join(" ")}</p>
+    <p class="dist-linea">${(() => {
+      const c = {};
+      obras.forEach((o) => { const k = categoria(o, o._cat); c[k] = (c[k] || 0) + 1; });
+      return Object.entries(c).sort((a, b) => b[1] - a[1])
+        .map(([k, v]) => `<span class="pill pill-cat">${CAT_LABEL[k] || k}: <strong>${v}</strong></span>`).join(" ");
+    })()}</p>
     <p class="archivo">Archivo procesado: <strong>${nombre}</strong> · lectura local, sin subir datos.
       ${sel.elegidos.length < DISTRITOS.length
         ? `· Incluye: <strong>${sel.elegidos.join(", ")}</strong>` : ""}</p>`;
   $("resultado").hidden = false;
   $("resultado").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+/* ------------------------------------------- revisión de la clasificación */
+/** Filas donde la planilla no alcanza para decidir la categoría. */
+function pintarRevision(enfocar) {
+  const caja = $("revision");
+  if (!caja || !estado.obras) return;
+  const dudas = clasificar(estado.obras, estado.overrides);
+  if (!dudas.length) {
+    caja.hidden = true;
+    caja.innerHTML = "";
+    return;
+  }
+  const opciones = (d) => d.opciones.map((o) => `
+      <option value="${o}"${(estado.overrides[d.id] || d.opciones[0]) === o ? " selected" : ""}>${CAT_LABEL[o] || o}</option>`).join("");
+  caja.innerHTML = `
+    <div class="rev-cab">
+      <div>
+        <h3>Revisá estas ${dudas.length} obras</h3>
+        <p>En estas filas la planilla no alcanza para decidir el tipo de obra. Dejá el criterio
+        propuesto o elegí otro: el informe se arma con lo que quede acá.</p>
+      </div>
+      <button class="btn btn-ghost" id="btn-revision">${dudas.length > 1 ? "Ocultar" : "Ocultar"}</button>
+    </div>
+    <div class="rev-lista">
+      ${dudas.map((d) => `
+        <article class="rev-item" id="rev-${d.id}">
+          <header>
+            <span class="rev-letra">${d.letra}</span>
+            <span class="rev-cod">${d.codigo || "—"}</span>
+            <span class="rev-expte">${d.expte || "s/expte"} · ${d.distrito || "s/distrito"}</span>
+          </header>
+          <p class="rev-sol"><strong>Solicitado por:</strong> ${d.solicitado_por || "—"}</p>
+          <p class="rev-desc">${d.descripcion || "<em>sin descripción en el listado</em>"}</p>
+          <p class="rev-motivo">${d.motivo}</p>
+          <label class="rev-sel">Tipo de obra
+            <select data-id="${d.id}">${opciones(d)}</select>
+          </label>
+        </article>`).join("")}
+    </div>`;
+  caja.hidden = false;
+  $("btn-revision").addEventListener("click", () => {
+    const lista = caja.querySelector(".rev-lista");
+    lista.hidden = !lista.hidden;
+    $("btn-revision").textContent = lista.hidden ? "Mostrar" : "Ocultar";
+  });
+  caja.querySelectorAll("select[data-id]").forEach((sel) => {
+    sel.addEventListener("change", () => {
+      estado.overrides[Number(sel.dataset.id)] = sel.value;
+      pintarResumen(estado.obras, estado.meta, estado.nombre);
+      pintarRevision();
+      avisar("ok", `<strong>Obra ${sel.closest(".rev-item").querySelector(".rev-letra").textContent} clasificada como ${CAT_LABEL[sel.value] || sel.value}.</strong> El informe ya toma este cambio.`);
+    });
+  });
+  if (enfocar !== false) caja.scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
 /* --------------------------------------------------------- informe HTML */

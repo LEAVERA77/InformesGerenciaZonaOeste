@@ -631,7 +631,7 @@ def portada(doc, m: dict, anio: str, meta: dict) -> None:
     r.font.color.rgb = GRIS_TXT
 
     doc.add_paragraph()
-    imagen(doc, _portada_grafico(m), 11.0)
+    imagen(doc, _portada_grafico(m), 16.5)
     doc.add_paragraph()
 
     # --- fichas de indicadores (3 x 2) ---
@@ -686,10 +686,75 @@ def portada(doc, m: dict, anio: str, meta: dict) -> None:
     r.font.color.rgb = GRIS_TXT
 
 
+DISTRITO_COLOR = {"Paraná": "#0D6EFD", "Nogoyá": "#C2410C", "María Grande": "#059669"}
+
+
+def _color_distrito(nombre: str, i: int = 0) -> str:
+    return DISTRITO_COLOR.get(nombre, PALETA[i % len(PALETA)])
+
+
+def graf_dona_referencias(items: list[tuple[str, float, str]], centro: str = "",
+                          sub: str = "", ancho: float = 6.5,
+                          alto: float = 2.55) -> io.BytesIO:
+    """ancho y alto están en pulgadas: la figura se inserta a ~16,5 cm de ancho,
+    así que 6,5 pulgadas de lienzo dejan el texto a tamaño legible en A4."""
+    """Dona con las referencias de cada distrito alrededor del anillo.
+
+    Cada porción sale con una línea guía hasta su nombre, la cantidad de obras y
+    el porcentaje, repartidas a izquierda y derecha para que no se pisen y
+    siempre dentro de los márgenes de la hoja A4.
+    """
+    items = [i for i in items if i[1] > 0]
+    total = sum(v for _, v, _ in items) or 1
+    fig, ax = plt.subplots(figsize=(ancho, alto))
+    vals = [v for _, v, _ in items]
+    cols = [c for _, _, c in items]
+    wedges, _ = ax.pie(vals, colors=cols, startangle=90, counterclock=False,
+                       radius=1.0, wedgeprops=dict(width=0.46, edgecolor="white",
+                                                   linewidth=2.0))
+    ax.text(0, 0.07, f"{total:,.0f}".replace(",", "."), ha="center", va="center",
+            fontsize=13, fontweight="bold", color="#1C2333")
+    ax.text(0, -0.17, sub, ha="center", va="center", fontsize=7, color="#6B7280")
+
+    import math
+    izq, der = [], []
+    for w, (lab, v, c) in zip(wedges, items):
+        ang = math.radians((w.theta1 + w.theta2) / 2)
+        fila = (math.sin(ang) * 1.03, ang, lab, v, c)
+        (der if math.cos(ang) >= 0 else izq).append(fila)
+    sep = 0.22
+    for lista, x_txt, ha in ((der, 1.50, "left"), (izq, -1.50, "right")):
+        lista.sort(key=lambda t: t[0])
+        ys, prev = [], -1.0
+        for y, *_ in lista:
+            y = max(y, prev + sep)
+            prev = y
+            ys.append(y)
+        if ys and ys[-1] > 1.0:
+            ys = [y - (ys[-1] - 1.0) for y in ys]
+        for (y0, ang, lab, v, c), y in zip(lista, ys):
+            x0, yy0 = math.cos(ang) * 0.99, math.sin(ang) * 0.99
+            signo = 1 if x_txt > 0 else -1
+            x_codo = 1.14 * signo
+            ax.plot([x0, x_codo, x_txt - 0.10 * signo], [yy0, y, y],
+                    color=c, lw=1.3, solid_capstyle="round", zorder=1)
+            ax.plot([x_txt - 0.10 * signo], [y], "o", ms=3.0, color=c, zorder=2)
+            texto = f"{lab} · {v:,.0f} ({v / total * 100:.1f} %)"
+            texto = texto.replace(",", "X").replace(".", ",").replace("X", ".")
+            ax.text(x_txt, y, texto, ha=ha, va="center", fontsize=7.6,
+                    color="#334155", fontweight="bold")
+    ax.set_xlim(-3.05, 3.05)
+    ax.set_ylim(-1.12, 1.12)
+    ax.set_aspect("equal")
+    ax.axis("off")
+    fig.subplots_adjust(left=0.01, right=0.99, top=0.99, bottom=0.01)
+    return _guardar(fig)
+
+
 def _portada_grafico(m: dict) -> io.BytesIO:
     dist = sorted(m["por_distrito"].items(), key=lambda kv: -kv[1]["n"])
-    items = [(k, v["n"], PALETA[i % len(PALETA)]) for i, (k, v) in enumerate(dist)]
-    return graf_dona(items, str(m["n"]), "sub-obras", ancho=6.4, alto=5.0, leyenda=False)
+    items = [(k, v["n"], _color_distrito(k, i)) for i, (k, v) in enumerate(dist)]
+    return graf_dona_referencias(items, sub="sub-obras")
 
 
 def construir(rows: list[dict], meta: dict, anio: str | None = None,
@@ -774,8 +839,8 @@ def construir(rows: list[dict], meta: dict, anio: str | None = None,
     # 2 · Distritos
     # ------------------------------------------------------------------
     titulo_seccion(doc, "2", "Obras por distrito")
-    items = [(k, v["n"], PALETA[i % len(PALETA)]) for i, (k, v) in enumerate(dist)]
-    imagen(doc, graf_dona(items, str(m["n"]), "obras", ancho=8.0), 12.5)
+    items = [(k, v["n"], _color_distrito(k, i)) for i, (k, v) in enumerate(dist)]
+    imagen(doc, graf_dona_referencias(items, sub="obras"), 16.5)
     nota(doc, "Figura 1. Participación de cada distrito sobre el total de sub-obras.")
 
     subtitulo(doc, "Detalle por distrito")
@@ -798,7 +863,7 @@ def construir(rows: list[dict], meta: dict, anio: str | None = None,
     nota(doc, "Los porcentajes de ahorro se calculan sólo sobre obras con monto adjudicado.")
 
     imagen(doc, graf_barras_h(
-        [(k, v["of"], PALETA[i % len(PALETA)], "$ " + mm(v["of"]))
+        [(k, v["of"], _color_distrito(k, i), "$ " + mm(v["of"]))
          for i, (k, v) in enumerate(sorted(m["por_distrito"].items(),
                                            key=lambda kv: -kv[1]["of"]))],
         ""), 17.0)
@@ -972,13 +1037,12 @@ def construir(rows: list[dict], meta: dict, anio: str | None = None,
     subtitulo(doc, "Categoría de las obras")
     p = doc.add_paragraph()
     r = p.add_run(
-        "Las obras se clasifican según la columna «Solicitado por» y la descripción. "
-        "Inversión es la obra nueva (montaje, tendido o construcción de instalaciones) "
-        "que se activa e ingresa al activo de la empresa; mantenimiento es el refuerzo "
-        "o la remodelación de una instalación ya existente, y comprende también las "
-        "podas y las limpiezas de traza. Nunca se mezclan: las obras de inversión se "
-        "activan y no se cuentan como mantenimiento. Las pedidas por un cliente son "
-        "mandatorias y las de la Secretaría de Energía se informan aparte.")
+        "El código de la planilla manda: MMTO es mantenimiento (refuerzo, remodelación, "
+        "reemplazo, postes, columnas, bases, fundaciones…); si en la descripción sólo "
+        "aparecen poda/árboles son podas y si sólo aparecen limpieza, traza o «liberar "
+        "espacio» es limpieza de traza. Un código de año (25…, 26…) es inversión si lo "
+        "pidió la Distribución / ENERSA y mandatoria si lo pidió un cliente. La inversión "
+        "no se mezcla con el mantenimiento y la Secretaría de Energía se informa aparte.")
     r.font.size = Pt(9.5)
     r.font.name = FUENTE
     imagen(doc, graf_dona(

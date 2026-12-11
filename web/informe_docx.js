@@ -13,7 +13,7 @@ import {
   money, mm, pct, num, fechaAR, corta, metrics, detectarAnio,
   ETIQUETA_ESTADO, COLOR_ESTADO, COLOR_TIPO, PALETA, MESES,
   CATEGORIAS, CATEGORIAS_DISTRIBUCION, GRUPOS, GRUPO_COLOR, CATEGORIA_COLOR, CAT_LABEL,
-  categoria, grupo, motivoCorto,
+  categoria, grupo, motivoCorto, colorDistrito,
   distOrdenado, estadoOrdenado,
 } from "./metrics.js";
 
@@ -118,6 +118,140 @@ const grafBarrasH = (items, formador = null, anchoCm = ANCHO_V) => {
  * Se dibuja en un lienzo cuadrado (estable en Word) y con la leyenda a la
  * derecha; así queda siempre encuadrada sin importar cuántas categorías haya.
  */
+/**
+ * Dona con las referencias de cada porción alrededor del anillo: se dibuja un
+ * PNG con Chart.js y encima un SVG con las líneas guía y los nombres, así en
+ * Word queda igual que en la web y no se corta nada.
+ */
+function donaSVGReferencias(items, total, anchoPx = 960, altoPx = 520) {
+  const N = (v) => num(v);
+  const P = (v) => pct(total ? (v / total) * 100 : 0);
+  const cx = anchoPx / 2, cy = altoPx / 2 + 6;
+  const rExt = Math.min(altoPx * 0.30, 150), rInt = rExt * 0.55;
+  const suma = items.reduce((a, i) => a + i.value, 0) || 1;
+  let ang = -Math.PI / 2;
+  const arcos = items.map((it) => {
+    const a0 = ang;
+    const a1 = ang + (it.value / suma) * Math.PI * 2;
+    ang = a1;
+    return { ...it, a0, a1, am: (a0 + a1) / 2, porc: (it.value / total) * 100 };
+  });
+  const pt = (r, a) => [cx + Math.cos(a) * r, cy + Math.sin(a) * r];
+  const path = (r1, r2, a0, a1) => {
+    const grande = a1 - a0 > Math.PI ? 1 : 0;
+    const [x1, y1] = pt(r1, a0), [x2, y2] = pt(r1, a1);
+    const [x3, y3] = pt(r2, a1), [x4, y4] = pt(r2, a0);
+    return `M ${x1.toFixed(1)} ${y1.toFixed(1)} A ${r1} ${r1} 0 ${grande} 1 ${x2.toFixed(1)} ${y2.toFixed(1)} ` +
+      `L ${x3.toFixed(1)} ${y3.toFixed(1)} A ${r2} ${r2} 0 ${grande} 0 ${x4.toFixed(1)} ${y4.toFixed(1)} Z`;
+  };
+  const fs = 21;
+  const anchoTexto = (t) => Math.round(t.length * fs * 0.60) + 6;
+  const filas = { d: [], i: [] };
+  arcos.forEach((a) => {
+    const texto = `${a.label} · ${N(a.value)} (${P(a.value)})`;
+    a.texto = texto;
+    a.w = anchoTexto(texto);
+    const [sx, sy] = pt(rExt + 2, a.am);
+    const lado = Math.cos(a.am) >= 0 ? 1 : -1;
+    a.sx = sx; a.sy = sy; a.lado = lado;
+    a.xFin = lado > 0 ? anchoPx - 10 - a.w : 10 + a.w;
+    a.codo = cx + Math.cos(a.am) * (rExt + 26);
+    a.y = sy;
+    (lado > 0 ? filas.d : filas.i).push(a);
+  });
+  [filas.d, filas.i].forEach((lista) => {
+    lista.sort((x, y) => x.y - y.y);
+    let prev = 14;
+    lista.forEach((a) => { a.y = Math.max(a.y, prev + fs * 0.9); prev = a.y; });
+    // si se pasa del alto, se comprime
+    const ult = lista.length ? lista[lista.length - 1].y : 0;
+    const max = altoPx - 12;
+    if (ult > max) {
+      const factor = (max - 14) / (ult - 14 || 1);
+      lista.forEach((a) => { a.y = 14 + (a.y - 14) * factor; });
+    }
+  });
+  const trozos = [];
+  arcos.forEach((a) => trozos.push(
+    `<path d="${path(rExt, rInt, a.a0, a.a1)}" fill="${a.color}" stroke="#fff" stroke-width="2"/>`));
+  const centro = `<text x="${cx}" y="${cy - 6}" text-anchor="middle" style="font:700 34px system-ui;fill:#1c2333">${N(total)}</text>` +
+    `<text x="${cx}" y="${cy + 20}" text-anchor="middle" style="font:600 15px system-ui;fill:#6b7280">sub-obras</text>`;
+  const refs = arcos.map((a) => {
+    const xTexto = a.lado > 0 ? a.xFin + 7 : a.xFin - 7;
+    const anclaje = a.lado > 0 ? "start" : "end";
+    return `<polyline points="${a.sx.toFixed(1)},${a.sy.toFixed(1)} ${a.codo.toFixed(1)},${a.y.toFixed(1)} ${a.xFin.toFixed(1)},${a.y.toFixed(1)}" ` +
+      `fill="none" stroke="${a.color}" stroke-width="1.8"/>` +
+      `<circle cx="${a.xFin.toFixed(1)}" cy="${a.y.toFixed(1)}" r="3.6" fill="${a.color}"/>` +
+      `<text x="${xTexto.toFixed(1)}" y="${a.y.toFixed(1)}" text-anchor="${anclaje}" ` +
+      `dominant-baseline="middle" style="font:600 ${fs}px system-ui;fill:#334155">${escaparSVG(a.texto)}</text>`;
+  }).join("");
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${anchoPx}" height="${altoPx}" viewBox="0 0 ${anchoPx} ${altoPx}">` +
+    `<rect width="100%" height="100%" fill="#ffffff"/>${trozos.join("")}${centro}${refs}</svg>`;
+}
+
+const escaparSVG = (t) => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;")
+  .replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+/** Compone un PNG (bytes) con un SVG encima y devuelve el PNG resultante. */
+function compositarImagenes(pngBytes, { svg, ancho, alto }) {
+  return new Promise((resolver) => {
+    const blob = new Blob([pngBytes], { type: "image/png" });
+    const url = URL.createObjectURL(blob);
+    const img = new Image();
+    img.onload = () => {
+      const canvas = document.createElement("canvas");
+      canvas.width = ancho * 2;
+      canvas.height = alto * 2;
+      const ctx = canvas.getContext("2d");
+      ctx.fillStyle = "#fff";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      URL.revokeObjectURL(url);
+      const svgImg = new Image();
+      svgImg.onload = () => {
+        ctx.drawImage(svgImg, 0, 0, canvas.width, canvas.height);
+        const b64 = canvas.toDataURL("image/png", 1).split(",")[1];
+        const bin = atob(b64);
+        const out = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+        resolver(out);
+      };
+      svgImg.src = "data:image/svg+xml;base64," + svg;
+    };
+    img.src = url;
+  });
+}
+
+/** Dona de distritos: PNG de Chart.js + referencias SVG encima. */
+async function graficoDonaReferencias(items, total) {
+  const anchoPx = 960, altoPx = 520;
+  const base = chartPNG({
+    type: "doughnut",
+    data: {
+      labels: items.map((i) => i.label),
+      datasets: [{
+        data: items.map((i) => i.value),
+        backgroundColor: items.map((i) => i.color),
+        borderWidth: 0,
+      }],
+    },
+    options: {
+      cutout: "55%",
+      radius: "30%",
+      layout: { padding: 0 },
+      plugins: {
+        legend: { display: false },
+        tooltip: { enabled: false },
+        // sin leyenda ni valores: los dibuja el SVG de arriba
+        valores: false,
+      },
+    },
+  }, anchoPx, altoPx);
+  const svg = donaSVGReferencias(items, total, anchoPx, altoPx);
+  const svgB64 = btoa(unescape(encodeURIComponent(svg)));
+  return await compositarImagenes(base, { svg: svgB64, ancho: anchoPx, alto: altoPx });
+}
+
 const grafDona = (items, opciones = {}) => {
   const {
     leyenda = true, anchoCm = 12.0, formador = (i, total) => num(i.value),
@@ -168,17 +302,111 @@ const grafDona = (items, opciones = {}) => {
         ctx.font = "600 10.5px system-ui, sans-serif";
         ctx.fillText(pct(p, p >= 10 ? 0 : 1), x, y + 8);
       } else {
-        const r = arco.outerRadius + 22;
-        const x = arco.x + Math.cos(ang) * r;
-        const y = arco.y + Math.sin(ang) * r;
+        // porciones chicas: referencia afuera con línea guía y texto alineado,
+        // para que no se encime con el anillo ni con la leyenda
+        const derecha = Math.cos(ang) >= 0;
+        const r0 = arco.outerRadius + 5;
+        const x1 = arco.x + Math.cos(ang) * r0;
+        const y1 = arco.y + Math.sin(ang) * r0;
+        const x2 = arco.x + (derecha ? 1 : -1) * (arco.outerRadius + 26);
+        ctx.strokeStyle = chart.data.datasets[0].backgroundColor[i];
+        ctx.lineWidth = 1.3;
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y1);
+        ctx.lineTo(x2 + (derecha ? 14 : -14), y1);
+        ctx.stroke();
         ctx.fillStyle = "#475569";
-        ctx.font = "700 10px system-ui, sans-serif";
-        ctx.fillText(`${num(valor)} · ${pct(p, 1)}`, x, y);
+        ctx.font = "700 10.5px system-ui, sans-serif";
+        ctx.textAlign = derecha ? "left" : "right";
+        ctx.textBaseline = "middle";
+        ctx.fillText(`${num(valor)} · ${pct(p, 1)}`, x2 + (derecha ? 18 : -18), y1);
       }
     });
     ctx.restore();
   });
 };
+
+/**
+ * Dona con el valor dentro de las porciones grandes y una lista de referencias
+ * a la derecha (pastilla de color + nombre + cantidad + porcentaje) para todas.
+ * Todo se dibuja sin plugins externos y queda legible en A4.
+ */
+function grafDonaLista(items, { anchoCm = 16.0, altoCm = 7.6, centro = "" } = {}) {
+  const px = Math.round(anchoCm / 2.54 * 96);
+  const alto = Math.round(altoCm / 2.54 * 96);
+  const total = items.reduce((a, i) => a + i.value, 0) || 1;
+  return chartPNG({
+    type: "doughnut",
+    data: {
+      labels: items.map((i) => i.label),
+      datasets: [{
+        data: items.map((i) => i.value),
+        backgroundColor: items.map((i) => i.color),
+        borderWidth: 2, borderColor: "#fff",
+      }],
+    },
+    options: {
+      cutout: "55%",
+      radius: "46%",
+      layout: { padding: 0 },
+      plugins: { legend: { display: false }, tooltip: { enabled: false } },
+    },
+  }, px, alto, (chart) => {
+    const { ctx } = chart;
+    const arcos = chart.getDatasetMeta(0).data;
+    if (!arcos.length) return;
+    const cx = arcos[0].x, cy = arcos[0].y;
+    ctx.save();
+    // valor y porcentaje dentro de las porciones que tienen lugar
+    arcos.forEach((arco, i) => {
+      const v = chart.data.datasets[0].data[i];
+      const p = v / total * 100;
+      if (p < 9) return;
+      const ang = (arco.startAngle + arco.endAngle) / 2;
+      const rm = (arco.innerRadius + arco.outerRadius) / 2;
+      const x = cx + Math.cos(ang) * rm, y = cy + Math.sin(ang) * rm;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillStyle = "#fff";
+      ctx.font = "700 13px system-ui, sans-serif";
+      ctx.fillText(num(v), x, y - 8);
+      ctx.font = "600 11px system-ui, sans-serif";
+      ctx.fillText(pct(p, 0), x, y + 8);
+    });
+    if (centro) {
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillStyle = "#1c2333";
+      ctx.font = "700 20px system-ui, sans-serif";
+      ctx.fillText(centro, cx, cy - 4);
+      ctx.fillStyle = "#6b7280";
+      ctx.font = "600 10px system-ui, sans-serif";
+      ctx.fillText("obras", cx, cy + 13);
+    }
+    // lista de referencias a la derecha
+    const x0 = Math.round(px * 0.70);
+    const alto_item = 30;
+    let y = cy - (items.length * alto_item) / 2 + alto_item / 2;
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    items.forEach((it) => {
+      ctx.fillStyle = it.color;
+      ctx.beginPath();
+      ctx.roundRect ? ctx.roundRect(x0, y - 6, 12, 12, 3) : ctx.rect(x0, y - 6, 12, 12);
+      ctx.fill();
+      ctx.fillStyle = "#334155";
+      ctx.font = "700 11.5px system-ui, sans-serif";
+      const nombre = it.label.length > 24 ? it.label.slice(0, 23) + "…" : it.label;
+      ctx.fillText(nombre, x0 + 18, y - 5);
+      ctx.fillStyle = "#0f172a";
+      ctx.font = "600 11px system-ui, sans-serif";
+      ctx.fillText(`${num(it.value)} · ${pct(it.value / total * 100, 1)}`, x0 + 18, y + 8);
+      y += alto_item;
+    });
+    ctx.restore();
+  });
+}
 
 /** Tramos de ahorro: barras verticales con la cantidad sobre cada barra. */
 const grafTramos = (tramos, anchoCm = ANCHO_V) => {
@@ -478,9 +706,8 @@ export async function buildDocx(rows, meta, opciones = {}) {
     })),
   });
 
-  const pngPortada = grafDona(
-    dist.map(([k, v], i) => ({ label: k, value: v.n, color: PALETA[i % PALETA.length] })),
-    { leyenda: false, anchoCm: 10.5 });
+  const pngPortada = await graficoDonaReferencias(
+    dist.map(([k, v]) => ({ label: k, value: v.n, color: colorDistrito(k) })), m.n);
 
   const PROP_A4 = {
     page: {
@@ -543,7 +770,7 @@ export async function buildDocx(rows, meta, opciones = {}) {
       parrafo("ENERSA", { align: AlignmentType.CENTER, bold: true, size: 30, color: AZUL, before: 700, after: 60 }),
       parrafo(`Gerencia Zona Oeste (${anio})`, { align: AlignmentType.CENTER, bold: true, size: 22, color: "0D6EFD", after: 40 }),
       parrafo(tituloInforme, { align: AlignmentType.CENTER, size: 16, color: GRIS_TXT, after: 180 }),
-      imagen(pngPortada, 10.5, 6.1),
+      imagen(pngPortada, 15.0, 8.1),
       new Paragraph({ spacing: { before: 180 }, children: [] }),
       tablaFichas,
       parrafo(`Fuente: ${meta.archivo || "listado de obras"} · generado el ${new Date().toLocaleString("es-AR", { dateStyle: "short", timeStyle: "short" })}`,
@@ -584,9 +811,8 @@ export async function buildDocx(rows, meta, opciones = {}) {
 
   // 2 · Distritos
   cuerpo.push(seccion("2", "Obras por distrito"));
-  cuerpo.push(imagen(grafDona(
-    dist.map(([k, v], i) => ({ label: k, value: v.n, color: PALETA[i % PALETA.length] })),
-    { anchoCm: 13.0 }), 13.0, 10.0));
+  cuerpo.push(imagen(await graficoDonaReferencias(
+    dist.map(([k, v]) => ({ label: k, value: v.n, color: colorDistrito(k) })), m.n), 16.0, 8.6));
   cuerpo.push(notaFigura("Figura 1. Participación de cada distrito sobre el total de sub-obras."));
   cuerpo.push(subtitulo("Detalle por distrito"));
   cuerpo.push(tabla(
@@ -598,7 +824,7 @@ export async function buildDocx(rows, meta, opciones = {}) {
   cuerpo.push(notaFigura("Los porcentajes de ahorro se calculan sólo sobre obras con monto adjudicado."));
 
   const porOf = [...dist].sort((a, b) => b[1].of - a[1].of);
-  cuerpo.push(imagen(grafBarrasH(porOf.map(([k, v], i) => ({ label: k, value: v.of, color: PALETA[i % PALETA.length], texto: "$ " + mm(v.of) })), (v) => "$ " + mm(v)), 16, Math.max(2.0, 0.62 * porOf.length + 1.0)));
+  cuerpo.push(imagen(grafBarrasH(porOf.map(([k, v], i) => ({ label: k, value: v.of, color: colorDistrito(k, i), texto: "$ " + mm(v.of) })), (v) => "$ " + mm(v)), 16, Math.max(2.0, 0.62 * porOf.length + 1.0)));
   cuerpo.push(notaFigura("Figura 2. Importe licitado acumulado en cada distrito."));
 
   // 3 · Estados
@@ -717,24 +943,28 @@ export async function buildDocx(rows, meta, opciones = {}) {
     .map((c) => [c, m.porCategoria[c]]);
   cuerpo.push(subtitulo("Categoría de las obras"));
   cuerpo.push(parrafo(
-    "Las obras pedidas por Distribución / Dist. / ENERSA se separan en dos grupos que no se " +
-    "mezclan: inversión (montaje, tendido o construcción de instalaciones nuevas que se activan y " +
-    "entran al activo) y mantenimiento (refuerzo o remodelación de una instalación que ya está en " +
-    "el activo). Las podas y las limpiezas de traza son mantenimiento. Las pedidas por un cliente " +
-    "son mandatorias y las de la Secretaría de Energía se informan aparte.", { size: 10, after: 100 }));
-  cuerpo.push(imagen(grafDona(cats.map(([k, v]) => ({ label: CAT_LABEL[k] || k, value: v.n, color: CATEGORIA_COLOR[k] || "#ADB5BD" })),
-    { anchoCm: 12.0 }), 12.0, 9.2));
+    "El código de la planilla manda: MMTO es mantenimiento (refuerzo, remodelación, reemplazo, " +
+    "postes, columnas, bases, fundaciones…); si en la descripción sólo aparecen poda/árboles son " +
+    "podas y si sólo aparecen limpieza, traza o «liberar espacio» es limpieza de traza. Un código " +
+    "de año (25…, 26…) es inversión si lo pidió la Distribución / ENERSA y mandatoria si lo pidió " +
+    "un cliente. La inversión no se mezcla con el mantenimiento y la Secretaría de Energía se " +
+    "informa aparte.", { size: 10, after: 100 }));
+  cuerpo.push(imagen(grafDonaLista(
+    cats.map(([k, v]) => ({ label: CAT_LABEL[k] || k, value: v.n, color: CATEGORIA_COLOR[k] || "#ADB5BD" })),
+    { anchoCm: 16.0, altoCm: 8.6, centro: String(m.n) }), 16.0, 8.6));
   cuerpo.push(notaFigura("Figura 8. Composición de las obras por categoría."));
   cuerpo.push(imagen(grafBarrasH(cats.map(([k, v]) => ({
-    label: CAT_LABEL[k] || k, value: v.of, color: "#6F42C1", texto: "$ " + mm(v.of),
+    label: CAT_LABEL[k] || k, value: v.of, color: CATEGORIA_COLOR[k] || "#6F42C1",
+    texto: "$ " + mm(v.of),
   })), (v) => "$ " + mm(v)), 16, Math.max(2.2, 0.55 * cats.length + 1.0)));
   cuerpo.push(notaFigura("Figura 8b. Monto oficial por categoría de obra."));
 
   // Inversión vs. mandatorias y Secretaría de Energía
   const grupos = GRUPOS.filter((g) => m.porGrupo && m.porGrupo[g]).map((g) => [g, m.porGrupo[g]]);
   if (grupos.length) {
-    cuerpo.push(imagen(grafDona(grupos.map(([k, v]) => ({ label: k, value: v.n, color: GRUPO_COLOR[k] || "#ADB5BD" })),
-      { anchoCm: 11.0 }), 11.0, 8.4));
+    cuerpo.push(imagen(grafDonaLista(
+      grupos.map(([k, v]) => ({ label: k, value: v.n, color: GRUPO_COLOR[k] || "#ADB5BD" })),
+      { anchoCm: 16.0, altoCm: 8.0, centro: String(m.n) }), 16.0, 8.0));
     cuerpo.push(notaFigura("Figura 8c. Mantenimiento, inversión, mandatorias y Secretaría de Energía (grupos que no se mezclan)."));
     cuerpo.push(tabla(["Grupo", "Obras", "% obras", "Monto oficial", "% monto", "Monto adjudicado", "Ahorro medio"],
       grupos.map(([k, v]) => [k, num(v.n), pct(v.n / m.n * 100), money(v.of), pct(v.of / m.totOf * 100),

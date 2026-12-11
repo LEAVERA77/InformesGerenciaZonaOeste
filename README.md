@@ -159,52 +159,50 @@ servidor.
 
 ## Clasificación de obras
 
-Primero se mira **«Solicitado por»**, después la descripción. La regla central es
-que **la inversión y el mantenimiento no se mezclan**: una obra es de inversión
-o es de mantenimiento, nunca las dos cosas.
+El **código de la columna «Código» manda**; la descripción y la columna
+«Solicitado por» se usan para abrir cada grupo.
 
-| Grupo | Regla |
+| Tipo de obra | Regla |
 |---|---|
-| **Secretaría de Energía** | contiene *Secretaría*, *Sec. de Energía* o empieza con *SE* |
-| **Obra mandatoria** | nombre propio: la pide y la paga un cliente |
-| **Inversión / Mantenimiento** | contiene *Distribución*, *Dist.* o *ENERSA* |
+| **Mantenimiento** | el código es **MMTO** (o `MMxx`) y la descripción trae alguna de las **palabras de obra** de la lista |
+| **Podas** | código MMTO y la descripción habla **sólo** de poda / podas / árbol / árboles (sin ninguna palabra de obra) |
+| **Limpieza de traza** | código MMTO y la descripción habla **sólo** de limpieza, traza o «liberar espacio» (sin ninguna palabra de obra) |
+| **Inversión** | código que **empieza con dos dígitos (el año: 25…, 26…)** y «Solicitado por» nombra a la Distribución |
+| **Obra mandatoria** | código que empieza con dos dígitos (el año) y «Solicitado por» **no** nombra a la Distribución: la pide un cliente |
+| **Secretaría de Energía** | «Solicitado por» pide la Secretaría (*Secretaría*, *Sec. de Energía*, *SE…*) |
 
-Dentro de las obras de la Distribución se separan dos categorías que no se
-mezclan:
+**Palabras de obra** (las mismas para mantenimiento, inversión y mandatorias):
+zanjeo, identificación, reemplazo, repintado, remodelación, remodelar, base,
+bases, fundación, fundaciones, aplomar, mano de obra, poste, postes, columna,
+columnas, gabinete, gabinetes, instalación, cambio, compactación, tendido,
+construcción, montaje, refuerzo, reparación, reparar, potenciación,
+repotenciación, vereda, contrapiso, tuneleo, túnel, normalización, acometida,
+acometidas.
 
-| Categoría | Criterio |
-|---|---|
-| **Inversión** | obra **nueva**: montaje, tendido o construcción de instalaciones que se **activan** e ingresan al activo de la empresa |
-| **Mantenimiento** | **refuerzo o remodelación** de una instalación **ya existente** en el activo, más las **podas** y las **limpiezas de traza** |
+**Palabras de poda:** poda, podas, árbol, árboles. **De limpieza de traza:**
+limpieza, traza, «liberar espacio». Una poda o una limpieza cuentan como tales
+sólo si **no** aparece además ninguna palabra de obra: así una poda con
+«reemplazo de postes» es mantenimiento, no poda.
 
-Para decidirlo se mira la **tarea del comienzo de la descripción** (los primeros
-60 caracteres), porque una obra nueva puede llevar un refuerzo anexo sin dejar de
-ser inversión:
+**Solicitado por — Distribución:** ENERSA, Dist., Distribución (Paraná, Nogoyá,
+María Grande, Ma Grande, Crespo, Victoria…), lo que incluye a los distritos
+mencionados sueltos en el nombre.
 
-| Tarea inicial | Categoría |
-|---|---|
-| remodelación, refuerzo, reemplazo, reparación, recambio, zanjeo… | Mantenimiento |
-| montaje, tendido, construcción, instalación, ampliación… | Inversión |
+### Revisión de las dudas en la web
 
-Las **podas** y **limpiezas de traza puras** se informan aparte —`Mantenimiento ·
-podas` y `Mantenimiento · limpieza de traza`— aunque vengan con código `MMTO`. Si
-la descripción contiene además montaje, remodelación, cambio, construcción,
-refuerzo (u otras tareas como instalación, postes, columnas, SETD, acometidas) no
-cuentan como poda ni como limpieza y se clasifican por su tarea principal.
+Antes de generar el informe, la página muestra **las filas en las que la planilla
+no alcanza para decidir** (código MMTO con palabras de obra y además poda o
+limpieza, o filas sin descripción). Cada una se ve con su código, expediente,
+distrito, «Solicitado por» y descripción, y un selector para dejar el criterio
+propuesto o elegir otro. Lo elegido se aplica al informe Word y al HTML que se
+descargan.
 
-Cuando la descripción no alcanza, el `MMTO` / `MMxx` del código y el «MTTO» del
-**N° de proy.** se usan como respaldo para reconocer mantenimiento (`MMTO`, en la
-práctica, es un uso residual).
+Si el comienzo de la descripción no dice nada, no se adivina: la fila queda en
+revisión.
 
-Si el comienzo de la descripción no dice nada, manda el código `MMTO` / `MMxx`
-o el «MTTO» del **N° de proy.** antes que una palabra de tarea suelta más
-adelante en el texto.
-
-Resultado sobre el listado 2026: **Inversión 34**, **Mantenimiento 102**,
-**Mantenimiento · podas 26**, **Mantenimiento · limpieza de traza 11**,
-**Obra mandatoria 217** y **Secretaría de Energía 8** (total 398). Los grupos del
-informe son **Mantenimiento 139**, **Inversión 34**, **Obra mandatoria 217** y
-**Secretaría de Energía 8**. El clasificador del navegador y el de Python dan
+Resultado sobre el listado 2026: **Mantenimiento 78**, **Inversión 78**,
+**Mandatoria 194**, **Podas 26**, **Limpieza de traza 14** y **Secretaría de
+Energía 8** (total 398). El clasificador del navegador y el de Python dan
 exactamente el mismo resultado sobre las 398 sub-obras.
 
 ## Sobre la extracción (importante)

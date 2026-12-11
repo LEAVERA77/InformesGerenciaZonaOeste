@@ -83,6 +83,23 @@
   .distritos label:hover{border-color:var(--brand)}
   .distritos input{width:16px;height:16px;accent-color:var(--brand);cursor:pointer}
   .distritos .todos{border-style:dashed}
+  #revision{margin:18px 0 4px;border:1px solid #3a4a6b;border-radius:14px;background:rgba(255,196,0,.06);padding:16px 18px}
+  .rev-cab{display:flex;justify-content:space-between;gap:14px;align-items:flex-start}
+  .rev-cab h3{margin:0 0 4px;font-size:16px}
+  .rev-cab p{margin:0;color:var(--muted);font-size:13.5px;max-width:70ch}
+  .rev-lista{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:12px;margin-top:14px}
+  .rev-item{background:rgba(255,255,255,.04);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+  .rev-item header{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px}
+  .rev-letra{display:inline-flex;align-items:center;justify-content:center;min-width:26px;height:22px;padding:0 5px;border-radius:6px;
+    background:var(--brand);color:#fff;font-size:12px;font-weight:700;text-transform:uppercase}
+  .rev-cod{font-weight:700;font-size:13.5px}
+  .rev-expte{color:var(--muted);font-size:12.5px}
+  .rev-item p{margin:4px 0;font-size:13px;color:#c3d0e6}
+  .rev-desc{color:#eef3fb!important;font-size:13px!important;line-height:1.45}
+  .rev-motivo{font-style:italic}
+  .rev-sel{display:flex;align-items:center;gap:8px;margin-top:8px;font-size:12.5px;color:var(--muted);font-weight:600}
+  .rev-sel select{flex:1;background:#0e1a33;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:7px 9px;font-size:13px}
+  .pill-cat{background:rgba(101,163,13,.16);border-color:#3f6212}
   .demo-linea{margin:18px 0 0;font-size:13.5px;color:var(--muted);display:flex;align-items:center;gap:10px;flex-wrap:wrap}
   .demo-linea .btn{padding:8px 13px;font-size:13px}
   .spin{width:15px;height:15px;border-radius:50%;border:2px solid rgba(255,255,255,.35);border-top-color:#fff;display:inline-block;animation:g .7s linear infinite}
@@ -137,6 +154,7 @@
 
     <div id="resultado" hidden>
       <div id="resumen"></div>
+      <section id="revision" hidden aria-live="polite"></section>
       <div class="acciones">
         <button class="btn btn-prim" id="btn-docx">⬇ Descargar informe en Word (.docx)</button>
         <button class="btn btn-sec" id="btn-html">Ver informe web</button>
