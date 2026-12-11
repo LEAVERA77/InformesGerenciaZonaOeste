@@ -164,8 +164,16 @@
         <label for="dist-parana"><input type="checkbox" class="distrito" id="dist-parana" value="Paraná" checked>Paraná</label>
         <label for="dist-nogoya"><input type="checkbox" class="distrito" id="dist-nogoya" value="Nogoyá" checked>Nogoyá</label>
         <label for="dist-mgrande"><input type="checkbox" class="distrito" id="dist-mgrande" value="María Grande" checked>María Grande</label>
+        <label for="dist-sindistrito"><input type="checkbox" class="distrito" id="dist-sindistrito" value="Devueltos sin distrito">Devueltos sin distrito</label>
         <label class="todos" for="dist-todos"><input type="checkbox" id="dist-todos" checked>Los tres juntos</label>
       </div>
+      <div class="acciones" style="margin-top:10px">
+        <button class="btn btn-sec" id="btn-distritos">🗂 Informes por distrito (uno por cada uno)</button>
+      </div>
+      <p class="opcion" style="margin-top:8px">Genera un informe Word independiente por cada distrito
+        (Paraná, Nogoyá y María Grande) y otro con las obras devueltas que no tienen distrito.
+        En el listado, la celda «Distrito» vacía corresponde a proyectos devueltos: no se le
+        asigna al distrito de la fila anterior.</p>
       <label class="opcion" for="con-anexo">
         <input type="checkbox" id="con-anexo" checked>
         <span>Incluir el anexo con el detalle completo de las obras

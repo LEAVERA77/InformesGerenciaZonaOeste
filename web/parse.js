@@ -264,7 +264,15 @@ function propagate(rows) {
     } else if (last.expte) {
       span.expte = last.expte;                       // fila de continuación
     }
-    if (span._distrito) last.distrito = span._distrito;
+    // Distrito: se hereda hacia abajo, salvo cuando la fila tiene estado
+    // DEVUELTO y la celda quedó en blanco: ese blanco es el dato del listado.
+    const estadoFila = String(r._span?.estado || "").trim() ||
+      (r._own?.estado ? joinWords(r._own.estado) : "");
+    const propio = r._own?.distrito ? joinWords(r._own.distrito).trim() : "";
+    if (/^devuelt/i.test(estadoFila) && !propio) {
+      span._distrito = "";
+      r._distritoVacio = true;
+    } else if (span._distrito) last.distrito = span._distrito;
     else if (last.distrito) span._distrito = last.distrito;
 
     for (const c of SPAN_COLS) {
@@ -272,7 +280,7 @@ function propagate(rows) {
       r._spanOut[c] = last[c];
     }
     r._spanOut.expte = span.expte || last.expte;
-    r._spanOut._distrito = span._distrito || last.distrito;
+    r._spanOut._distrito = r._distritoVacio ? "" : (span._distrito || last.distrito);
   }
 }
 
@@ -311,12 +319,13 @@ function buildRecord(r) {
   const codigo = txt("codigo").toUpperCase();
   const rec = {
     expte: span.expte || "",
+    distrito_vacio: !!r._distritoVacio,
     concurso: span.concurso || "",
     rqm: span.rqm || "",
     concurso_compras: span.compras || "",
     oc: span.oc || "",
     fecha_carga: span.fecha_carga || null,
-    distrito: (txt("distrito") || span._distrito || "").replace(/\s+/g, " ").replace(/^[-\s]+|[-\s]+$/g, ""),
+    distrito: (r._distritoVacio ? "" : (txt("distrito") || span._distrito || "")).replace(/\s+/g, " ").replace(/^[-\s]+|[-\s]+$/g, ""),
     codigo,
     tipo: codigo.startsWith("MM") ? "Mantenimiento" : "Obra mandatoria",
     estado: txt("estado").replace(/\s+/g, " ").replace(/^[-\s]+|[-\s]+$/g, ""),

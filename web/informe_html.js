@@ -618,7 +618,9 @@ export function buildInforme(rows, meta, titulo, opciones = {}) {
     <li><strong>Cobertura de la comparación:</strong> ${m.nConAdj} de ${m.n} sub-obras tienen ambos
         montos; las restantes (${m.n - m.nConAdj}) no tienen adjudicación y quedan fuera de los
         porcentajes de ahorro.</li>
-    <li><strong>Distrito:</strong> columna «Distrito» del listado (${dist.map(([k]) => esc(k)).join(", ")}).</li>
+    <li><strong>Distrito:</strong> columna «Distrito» del listado (${dist.map(([k]) => esc(k)).join(", ")}).
+        Las filas con esa celda vacía son proyectos devueltos y se informan en el bloque
+        «Devueltos sin distrito»: no se le asignan al distrito de la fila anterior.</li>
     <li><strong>Clasificación:</strong> el <em>código</em> manda. Código MMTO = mantenimiento
         (refuerzo, remodelación, reemplazo, postes, columnas, bases, fundaciones…); si en la
         descripción sólo aparecen poda/árboles es <em>Podas</em> y si sólo aparecen limpieza,
@@ -628,6 +630,8 @@ export function buildInforme(rows, meta, titulo, opciones = {}) {
     <li><strong>Privacidad:</strong> el PDF nunca se sube a un servidor; todo el procesamiento
         ocurre en este navegador.</li>
   </ul>`;
+
+  const soloDistrito = distritos && distritos.length === 1 ? distritos[0] : null;
 
   const html = `<!DOCTYPE html>
 <html lang="es-AR"><head><meta charset="utf-8">
@@ -642,6 +646,10 @@ export function buildInforme(rows, meta, titulo, opciones = {}) {
   <span class="badge">Generado el ${new Date().toLocaleString("es-AR", { dateStyle: "short", timeStyle: "short" })} · ${m.n} sub-obras · ${m.nExpedientes} expedientes</span>
 </div></header>
 <div class="wrap">
+  ${soloDistrito ? `<p style="border-left:4px solid #c2410c;background:#fff7ed;padding:10px 14px;border-radius:8px;font-size:13px;color:#7c2d12;margin:0 0 14px">
+    <strong>Informe del distrito ${esc(soloDistrito)}:</strong> incluye las ${m.n} sub-obras que
+    tienen «${esc(soloDistrito)}» en la columna «Distrito» del listado. Las filas con esa celda
+    vacía son proyectos devueltos y no se asignan a ningún distrito.</p>` : ""}
   <div class="kpis">${kpis}</div>
 
   <h2 class="sec">1 · Distribución por distrito</h2>

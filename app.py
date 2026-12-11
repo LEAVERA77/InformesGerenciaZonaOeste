@@ -43,14 +43,16 @@ sys.path.insert(0, str(BASE / "extractor"))
 import parse_pdf  # noqa: E402
 import generar_informe  # noqa: E402
 import exportar_docx  # noqa: E402
+import informes_distrito  # noqa: E402
 
 DATA_DIR = BASE / "datos"
 OUT_DIR = BASE / "informes"
 UPLOAD_DIR = DATA_DIR / "origen"
 LAST = OUT_DIR / "informe_zona_oeste.html"
 LAST_DOCX = OUT_DIR / "informe_zona_oeste.docx"
+DIST_DIR = OUT_DIR / "distritos"
 
-for d in (DATA_DIR, OUT_DIR, UPLOAD_DIR):
+for d in (DATA_DIR, OUT_DIR, UPLOAD_DIR, DIST_DIR):
     d.mkdir(parents=True, exist_ok=True)
 
 app = Flask(__name__)
@@ -71,11 +73,19 @@ DISTRITOS = ["Paraná", "Nogoyá", "María Grande"]
 
 
 def filtrar_distritos(records: list[dict], distritos: list[str] | None) -> tuple[list[dict], list[str]]:
-    """Acota las obras a los distritos elegidos (si no se elige ninguno, van todos)."""
-    elegidos = [d for d in DISTRITOS if distritos and d in distritos]
-    if not elegidos or len(elegidos) == len(DISTRITOS):
+    """Acota las obras a los distritos elegidos (si no se elige ninguno, van todos).
+
+    «Devueltos sin distrito» es el bloque de filas con la celda de distrito
+    vacía en el listado: no se le asigna a ningún distrito.
+    """
+    sin = informes_distrito.SIN_DISTRITO
+    pedidos = [d for d in (distritos or []) if d]
+    if not pedidos:
         return records, []
-    return [r for r in records if r.get("distrito") in elegidos], elegidos
+    elegidos = [d for d in DISTRITOS if d in pedidos] + ([sin] if sin in pedidos else [])
+    if not elegidos or all(d in elegidos for d in DISTRITOS) and sin in elegidos:
+        return records, []
+    return [r for r in records if informes_distrito.clave(r) in elegidos], elegidos
 
 
 def procesar(pdf_path: Path, titulo: str | None = None, anexo: bool = True,
@@ -106,6 +116,23 @@ def procesar(pdf_path: Path, titulo: str | None = None, anexo: bool = True,
     if len(elegidos) == 1:
         titulo = titulo or f"Informe de obras · Distrito {elegidos[0]}"
 
+    # Un informe por distrito, siempre (Word + HTML), en informes/distritos/.
+    por_distrito = []
+    for d in informes_distrito.distritos_de(records):
+        sub = informes_distrito.filtrar(records, d)
+        if not sub:
+            continue
+        base = DIST_DIR / f"informe_distrito_{informes_distrito.sufijo_archivo(d)}"
+        base.with_suffix(".html").write_text(
+            informes_distrito.build_html(sub, meta, d), encoding="utf-8")
+        try:
+            base.with_suffix(".docx").write_bytes(
+                informes_distrito.generar_docx(sub, meta, d, anexo=anexo).getvalue())
+        except Exception:  # noqa: BLE001
+            app.logger.error("No se pudo generar el DOCX de %s\n%s", d, traceback.format_exc())
+        por_distrito.append({"distrito": d, "n": len(sub), "html": base.name + ".html",
+                             "docx": base.name + ".docx"})
+
     # El informe siempre se escribe en el mismo archivo (el "último informe")
     html = generar_informe.build_html(
         records, meta, titulo or f"Gerencia Zona Oeste · {pdf_path.stem}")
@@ -127,6 +154,7 @@ def procesar(pdf_path: Path, titulo: str | None = None, anexo: bool = True,
         "archivo": pdf_path.name,
         "anexo": anexo,
         "distritos": elegidos or DISTRITOS,
+        "por_distrito": por_distrito,
         "informe": nombre,
         "docx": LAST_DOCX.name if docx_ok else None,
         "anio": exportar_docx.detectar_anio(records, meta),
@@ -244,6 +272,21 @@ def descargar(tipo: str):
         return send_file(LAST, as_attachment=True,
                          download_name=f"informe_zona_oeste_{datetime.now():%Y%m%d}.html")
     return "Tipo no soportado.", 404
+
+
+@app.get("/distrito/<nombre>/<tipo>")
+def descargar_distrito(nombre: str, tipo: str):
+    """Descarga el informe (html / docx) de un distrito."""
+    base = DIST_DIR / f"informe_distrito_{informes_distrito.sufijo_archivo(nombre)}"
+    p = base.with_suffix("." + tipo)
+    if tipo not in ("html", "docx") or not p.exists():
+        return "No hay informe de ese distrito.", 404
+    if tipo == "docx":
+        return send_file(
+            p, as_attachment=True,
+            mimetype="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            download_name=p.name)
+    return send_file(p, mimetype="text/html", as_attachment=True, download_name=p.name)
 
 
 @app.get("/ejemplo")

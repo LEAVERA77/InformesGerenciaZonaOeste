@@ -236,8 +236,18 @@ def propagate(rows: list[dict[str, Any]]) -> None:
         elif last.get("expte"):
             # Fila de continuación: el expte viene vacío, se hereda
             span["expte"] = last["expte"]
-        # Distrito: atributo de grupo, se completa hacia abajo
-        if span.get("_distrito"):
+        # Distrito: atributo de grupo, se completa hacia abajo. Ojo: la celda
+        # vacía en una fila con código y estado propios es un dato, no una celda
+        # combinada: el listado la deja en blanco cuando el proyecto se devolvió.
+        # La celda de distrito se lee de las palabras propias de la fila; si
+        # quedó en blanco y el estado es DEVUELTO, ese blanco es el dato.
+        propio = join_words(r["_own"].get("distrito", [])).strip()
+        estado_propio = (span.get("estado") or "").strip() or join_words(r["_own"].get("estado", [])).strip()
+        devuelto = norm_key(estado_propio).startswith("DEVUELT")
+        if devuelto and not propio:
+            span["_distrito"] = ""
+            r["_distrito_vacio"] = True
+        elif span.get("_distrito"):
             last["distrito"] = span["_distrito"]
         elif last.get("distrito"):
             span["_distrito"] = last["distrito"]
@@ -247,7 +257,10 @@ def propagate(rows: list[dict[str, Any]]) -> None:
                 last[c] = v
             r["_span_out"][c] = last.get(c)
         r["_span_out"]["expte"] = span.get("expte") or last.get("expte")
-        r["_span_out"]["_distrito"] = span.get("_distrito") or last.get("distrito")
+        if r.get("_distrito_vacio"):
+            r["_span_out"]["_distrito"] = ""
+        else:
+            r["_span_out"]["_distrito"] = span.get("_distrito") or last.get("distrito")
         # Reinicio en cambio de página + nuevo expte ya manejado arriba
 
 
@@ -302,6 +315,7 @@ def build_record(r: dict[str, Any]) -> dict[str, Any]:
         "oc": span.get("oc") or "",
         "fecha_carga": span.get("fecha_carga") or None,
         "distrito": distrito,
+        "distrito_vacio": bool(r.get("_distrito_vacio")),
         "codigo": codigo,
         "tipo": "Mantenimiento" if codigo.startswith(("MMTO", "MM")) else "Obra mandatoria",
         "estado": estado,
@@ -401,7 +415,7 @@ def normalize(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 FIELDS = [
     "expte", "concurso", "rqm", "concurso_compras", "oc", "fecha_carga",
-    "distrito", "codigo", "tipo", "estado", "solicitado_por", "direccion",
+    "distrito", "distrito_vacio", "codigo", "tipo", "estado", "solicitado_por", "direccion",
     "nproy", "descripcion", "apertura", "monto_oficial", "contratista",
     "monto_adjudicado", "diferencia", "ahorro_pct", "fecha_inicio",
     "fecha_fin", "fecha_recepcion", "plazo_dias", "factura", "observacion",

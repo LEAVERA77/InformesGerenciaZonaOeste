@@ -789,6 +789,11 @@ export async function buildDocx(rows, meta, opciones = {}) {
     `monto adjudicado a ${money(m.totAdj)}, con un ahorro global de ${money(m.difTotal)} (${pct(m.difPct)} del presupuesto ` +
     `oficial). El distrito con mayor cantidad de obras es ${topDist[0]} con ${topDist[1].n} sub-obras ` +
     `(${pct(topDist[1].n / m.n * 100)}). ` +
+    (unDistrito
+      ? `El informe cubre sólo el distrito ${unDistrito}: se incluyen las filas con «${unDistrito}» ` +
+        `en la columna «Distrito» del listado; las que tienen esa celda vacía son proyectos ` +
+        `devueltos y no se asignan a ningún distrito. `
+      : "") +
     (m.ahorroMedio !== null
       ? `Sobre las ${m.nConAdj} obras con adjudicación, el ahorro promedio por obra es de ${pct(m.ahorroMedio)} ` +
         `(mediana ${pct(m.ahorroMediano)}): ${m.nBajo} se adjudicaron por debajo del oficial y ${m.nSobre} por encima. `

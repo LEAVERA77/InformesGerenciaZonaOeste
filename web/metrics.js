@@ -23,6 +23,8 @@ export const DISTRITO_COLOR = {
   "Paraná": "#1d4ed8",
   "Nogoyá": "#c2410c",
   "María Grande": "#059669",
+  // filas con la celda «Distrito» vacía: proyectos devueltos
+  "Devueltos sin distrito": "#94a3b8",
 };
 
 /* Categorías de obra, tal como están cargadas en la planilla.
@@ -270,6 +272,30 @@ const median = (a) => {
   return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
 };
 
+/* ---------------------------------------------------------------- distritos */
+/**
+ * Etiqueta de las filas con la celda «Distrito» vacía en el listado: son
+ * proyectos devueltos y no se asignan a ningún distrito.
+ */
+export const SIN_DISTRITO = "Devueltos sin distrito";
+
+/** Distrito efectivo de una fila (las celdas vacías NO se heredan). */
+export const distritoEfectivo = (r) =>
+  (r.distrito_vacio || !String(r.distrito || "").trim()) ? SIN_DISTRITO : r.distrito;
+
+/** Filas de un distrito (o del bloque «Devueltos sin distrito»). */
+export const filasDeDistrito = (rows, distrito) =>
+  rows.filter((r) => distritoEfectivo(r) === distrito);
+
+/** Distritos presentes en el listado, del propio bloque de devueltos al final. */
+export const distritosPresentes = (rows) => {
+  const set = new Set(rows.map((r) => distritoEfectivo(r)));
+  const orden = ["Paraná", "Nogoyá", "María Grande"].filter((d) => set.has(d));
+  for (const d of [...set].sort()) if (!orden.includes(d) && d !== SIN_DISTRITO) orden.push(d);
+  if (set.has(SIN_DISTRITO)) orden.push(SIN_DISTRITO);
+  return orden;
+};
+
 /* ---------------------------------------------------------------- métricas */
 export function metrics(rows) {
   const n = rows.length;
@@ -281,7 +307,7 @@ export function metrics(rows) {
 
   const porDistrito = {};
   for (const r of rows) {
-    const k = r.distrito || "Sin distrito";
+    const k = distritoEfectivo(r);
     const d = porDistrito[k] || (porDistrito[k] = {
       n: 0, of: 0, adj: 0, nAdj: 0, ahorros: [], nFin: 0, estados: {},
     });
@@ -424,6 +450,7 @@ export function metrics(rows) {
     nSinAdj: rows.filter((r) => r.estado === "SIN ADJUDICAR").length,
     nContratistas: Object.keys(porContratista).length,
     nLocalidades: new Set(rows.map((r) => r.distrito).filter(Boolean)).size,
+    devueltasSinDistrito: rows.filter((r) => distritoEfectivo(r) === SIN_DISTRITO).length,
     nMmto: mmto.length,
     ofMmto: sum(mmto, (r) => r.monto_oficial),
   };

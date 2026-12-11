@@ -96,6 +96,12 @@ const DISTRITOS = [
   { nombre: "Nogoyá", id: "dist-nogoya" },
   { nombre: "María Grande", id: "dist-mgrande" },
 ];
+// Bloque aparte: filas con la celda «Distrito» vacía (proyectos devueltos).
+const SIN_DISTRITO = "Devueltos sin distrito";
+const distritoFila = (o) =>
+  (o.distrito_vacio || !String(o.distrito || "").trim()) ? SIN_DISTRITO : o.distrito;
+/** Alias con el nombre que usa `metrics.js` (misma regla). */
+const distritoEfectivo = distritoFila;
 
 /** Distritos tildados en la página (los tres por defecto). */
 function distritosElegidos() {
@@ -103,6 +109,8 @@ function distritosElegidos() {
     const el = document.getElementById(d.id);
     return el ? el.checked : true;
   }).map((d) => d.nombre);
+  const sin = document.getElementById("dist-sindistrito");
+  if (sin && sin.checked) marcados.push(SIN_DISTRITO);
   // Si no queda ninguno tildado, se informa todo (no se rompe el informe).
   return marcados.length ? marcados : DISTRITOS.map((d) => d.nombre);
 }
@@ -115,12 +123,14 @@ function slug(d) {
 /** Filas y meta acotadas a los distritos elegidos. */
 function datosElegidos() {
   const elegidos = estado.distritos && estado.distritos.length ? estado.distritos : DISTRITOS.map((d) => d.nombre);
-  const todos = elegidos.length === DISTRITOS.length;
+  const todos = DISTRITOS.every((d) => elegidos.includes(d.nombre));
   const conCat = (o) => {
     const c = estado.overrides && estado.overrides[o._id];
     return c ? { ...o, _cat: c } : o;
   };
-  const obras = (todos ? estado.obras : estado.obras.filter((o) => elegidos.includes(o.distrito))).map(conCat);
+  const conDist = (o) => ({ ...conCat(o), distrito: distritoFila(o) });
+  const obras = (todos ? estado.obras : estado.obras.filter((o) => elegidos.includes(distritoFila(o))))
+    .map(conDist);
   const meta = { ...estado.meta };
   if (!todos) {
     meta.distritos = elegidos;
@@ -135,10 +145,17 @@ function datosElegidos() {
 /** Sincroniza el checkbox «Los tres juntos» con los tres distritos. */
 function sincronizarDistritos() {
   const cajas = DISTRITOS.map((d) => document.getElementById(d.id));
+  const sin = document.getElementById("dist-sindistrito");
+  if (sin) cajas.push(sin);
   const todos = document.getElementById("dist-todos");
   const alguno = cajas.some((c) => c && c.checked);
   if (!alguno) cajas.forEach((c) => { if (c) c.checked = true; });
-  if (todos) todos.checked = cajas.every((c) => c && c.checked);
+  if (todos) {
+    todos.checked = DISTRITOS.every((d) => {
+      const c = document.getElementById(d.id);
+      return c && c.checked;
+    });
+  }
   estado.distritos = distritosElegidos();
   if (estado.obras) pintarResumen(estado.obras, estado.meta, estado.nombre);
 }
@@ -152,7 +169,7 @@ function pintarResumen(obras, meta, nombre) {
   const totAdj = obras.reduce((a, o) => a + (o.monto_adjudicado || 0), 0);
   const conAdj = obras.filter((o) => o.monto_oficial && o.monto_adjudicado !== null).length;
   const dist = {};
-  obras.forEach((o) => { if (o.distrito) dist[o.distrito] = (dist[o.distrito] || 0) + 1; });
+  obras.forEach((o) => { const k = distritoFila(o); dist[k] = (dist[k] || 0) + 1; });
 
   $("resumen").innerHTML = `
     <div class="mini-kpis">
@@ -284,6 +301,65 @@ async function descargarDocx() {
   }
 }
 
+/* ------------------------------------------- Word: uno por cada distrito */
+/** Genera y descarga un informe Word independiente por distrito. */
+async function descargarInformesPorDistrito() {
+  if (!estado.obras) return;
+  const btn = $("btn-distritos");
+  const textoOriginal = btn.innerHTML;
+  btn.disabled = true;
+  btn.innerHTML = `<span class="spin"></span> Generando informes por distrito…`;
+  try {
+    const conAnexo = $("con-anexo") ? $("con-anexo").checked : true;
+    // Los tres distritos del listado + los que traiga el PDF + el bloque de
+    // devueltos sin distrito.
+    const bloques = [...new Set([
+      ...DISTRITOS.map((d) => d.nombre),
+      ...distritosExtra(),
+    ])];
+    let n = 0;
+    for (const nombre of bloques) {
+      const filas = estado.obras.filter((o) => distritoFila(o) === nombre);
+      if (!filas.length) continue;
+      const obras = filas.map((o) => {
+        const c = estado.overrides && estado.overrides[o._id];
+        return { ...o, distrito: nombre, ...(c ? { _cat: c } : {}) };
+      });
+      const meta = {
+        ...estado.meta,
+        distritos: [nombre],
+        cantidad_expedientes: new Set(obras.map((o) => o.expte).filter(Boolean)).size,
+      };
+      const { blob, anio } = await buildDocx(obras, meta, {
+        anexo: conAnexo,
+        distritos: [nombre],
+      });
+      bajar(blob, `informe_distrito_${slug(nombre)}_${anio}${conAnexo ? "" : "_sin_anexo"}.docx`);
+      n++;
+    }
+    avisar("ok", `<strong>${n} ${n === 1 ? "informe generado" : "informes generados"}:</strong> ` +
+      `${bloques.filter((d) => estado.obras.some((o) => distritoFila(o) === d)).join(" · ")}. ` +
+      `Uno por distrito, más el bloque de obras devueltas sin distrito. ` +
+      `Si el navegador pide permiso para descargar varios archivos, aceptalo; ` +
+      `quedan en la carpeta de descargas.`);
+  } catch (err) {
+    console.error(err);
+    avisar("error", `<strong>No se pudieron generar los informes por distrito.</strong><br>${err.message || err}`);
+  } finally {
+    btn.disabled = false;
+    btn.innerHTML = textoOriginal;
+  }
+}
+
+/** Distritos del listado que no están entre los tres fijos, más el bloque sin distrito. */
+function distritosExtra() {
+  const set = new Set((estado.obras || []).map(distritoFila));
+  const extra = [...set].filter((d) => d !== SIN_DISTRITO &&
+    !DISTRITOS.some((x) => x.nombre === d));
+  if (set.has(SIN_DISTRITO)) extra.push(SIN_DISTRITO);
+  return extra;
+}
+
 /** Sufijo del archivo cuando el informe es de un solo distrito. */
 function nombreArchivo(base, elegidos, ext) {
   if (elegidos.length === 1) {
@@ -347,6 +423,7 @@ function init() {
   $("btn-html").addEventListener("click", abrirInformeHTML);
   $("btn-bajar-html").addEventListener("click", descargarHTML);
   $("btn-docx").addEventListener("click", descargarDocx);
+  if ($("btn-distritos")) $("btn-distritos").addEventListener("click", descargarInformesPorDistrito);
 
   // ?demo=1 ó ?demo=<url> carga un PDF de ejemplo (útil para probar)
   const demoUrl = new URLSearchParams(location.search).get("demo");

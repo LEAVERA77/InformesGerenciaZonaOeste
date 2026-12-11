@@ -194,16 +194,17 @@ def graf_barras_h(items: list[tuple[str, float, str, str]], titulo: str = "",
 
 
 def graf_barras_v(items: list[tuple[str, float, str]], titulo: str = "",
-                  ancho: float = 7.2, sufijo: str = "") -> io.BytesIO:
+                  ancho: float = 7.2, sufijo: str = "",
+                  alto: float = 2.9, tam: float = 9) -> io.BytesIO:
     if not items:
         return _vacio()
-    fig, ax = plt.subplots(figsize=(ancho, 2.9))
+    fig, ax = plt.subplots(figsize=(ancho, alto))
     labels = [l for l, _, _ in items]
     vals = [v for _, v, _ in items]
     cols = [c for _, _, c in items]
     ax.bar(labels, vals, color=cols, width=0.62, zorder=3)
     ax.set_ylim(0, max(vals) * 1.22 if max(vals) else 1)
-    ax.tick_params(axis="x", labelsize=9)
+    ax.tick_params(axis="x", labelsize=tam)
     if len(labels) > 8:
         plt.setp(ax.get_xticklabels(), rotation=35, ha="right")
     ax.yaxis.grid(True, color="#EEF1F6", zorder=0)
@@ -213,10 +214,10 @@ def graf_barras_v(items: list[tuple[str, float, str]], titulo: str = "",
     ax.spines["bottom"].set_color("#D6DEEA")
     ax.tick_params(axis="both", length=0)
     ax.yaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{v:,.0f}".replace(",", ".")))
-    ax.tick_params(axis="y", labelsize=9)
+    ax.tick_params(axis="y", labelsize=tam)
     for i, v in enumerate(vals):
         ax.text(i, v, f"{v:,.0f}".replace(",", ".") + sufijo, ha="center",
-                va="bottom", fontsize=9, color="#4B5563")
+                va="bottom", fontsize=tam, color="#4B5563")
     if titulo:
         ax.set_title(titulo, loc="left", fontsize=10, fontweight="bold", color="#1C2333")
     return _guardar(fig)

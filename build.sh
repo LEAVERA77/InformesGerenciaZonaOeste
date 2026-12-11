@@ -19,16 +19,21 @@ if [ ! -f "$PDF" ]; then
   exit 1
 fi
 
-echo "==> 1/3  Extrayendo datos de: $PDF"
+echo "==> 1/4  Extrayendo datos de: $PDF"
 python3 extractor/parse_pdf.py "$PDF" -o datos
 
-echo "==> 2/3  Generando informe web (HTML)"
+echo "==> 2/4  Generando informe web (HTML)"
 python3 generar_informe.py -i datos/obras.json -o "$OUT"
 
-echo "==> 3/3  Generando informe Word (DOCX, A4)"
+echo "==> 3/4  Generando informe Word (DOCX, A4)"
 python3 exportar_docx.py -i datos/obras.json -o "$OUT_DOCX"
+
+echo "==> 4/4  Generando un informe por distrito"
+MPLCONFIGDIR=/tmp/mplcache python3 informes_distrito.py -i datos/obras.json -d informes
 
 echo
 echo "Listo."
 echo "  · Informe web : $OUT"
 echo "  · Informe Word: $OUT_DOCX"
+echo "  · Por distrito : informes/informe_distrito_*.docx | .html"
+echo "  · Devueltos sin distrito: informes/informe_devueltos_sin_distrito.*"

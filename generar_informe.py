@@ -44,7 +44,9 @@ from typing import Any, Iterable
 MESES = ["ene", "feb", "mar", "abr", "may", "jun",
          "jul", "ago", "sep", "oct", "nov", "dic"]
 
-DISTRITO_COLOR = {"Paraná": "#0d6efd", "Nogoyá": "#c2410c", "María Grande": "#059669"}
+DISTRITO_COLOR = {"Paraná": "#0d6efd", "Nogoyá": "#c2410c", "María Grande": "#059669",
+                  # filas con la celda «Distrito» vacía: proyectos devueltos
+                  "Devueltos sin distrito": "#94a3b8"}
 
 PALETTE = ["#0d6efd", "#20c997", "#fd7e14", "#6f42c1", "#dc3545",
            "#ffc107", "#17a2b8", "#e83e8c", "#6610f2", "#198754",
@@ -293,7 +295,7 @@ def metrics(rows: list[dict]) -> dict[str, Any]:
         "estados": Counter(), "n_fin": 0,
     })
     for r in rows:
-        d = por_dist[r["distrito"] or "Sin distrito"]
+        d = por_dist[r["distrito"] or "Devueltos sin distrito"]
         d["n"] += 1
         d["of"] += r.get("monto_oficial") or 0
         if r.get("monto_adjudicado") is not None:
@@ -452,6 +454,101 @@ def metrics(rows: list[dict]) -> dict[str, Any]:
         "n_contratistas": len(por_contr),
         "n_localidades": len({r["distrito"] for r in rows if r["distrito"]}),
     }
+
+
+# ---------------------------------------------------------------------------
+# Hoja de estilos del HTML (informe general y por distrito)
+# ---------------------------------------------------------------------------
+CSS = """:root{
+  --bg:#f4f6fa; --card:#ffffff; --ink:#1c2333; --muted:#6b7280; --line:#e6eaf1;
+  --brand:#0d6efd;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);
+  font:15px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+.wrap{max-width:1240px;margin:0 auto;padding:0 20px 64px}
+header.hero{background:linear-gradient(135deg,#0b2a5b 0%,#0d6efd 55%,#20c997 130%);
+  color:#fff;padding:38px 20px 44px;margin-bottom:-26px}
+.hero-in{max-width:1200px;margin:0 auto}
+.hero h1{margin:0 0 6px;font-size:30px;letter-spacing:-.4px}
+.hero p{margin:0;opacity:.92;font-size:14px}
+.badge{display:inline-block;background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.28);
+  padding:3px 10px;border-radius:999px;font-size:12px;margin-top:14px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(178px,1fr));gap:12px;
+  margin:0 0 22px;position:relative;z-index:2}
+.kpi{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:13px 15px;
+  min-width:0;
+  box-shadow:0 1px 2px rgba(16,24,40,.04);border-top:3px solid var(--k)}
+.kpi-label{font-size:10.5px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);
+  font-weight:700}
+.kpi-val{font-size:20px;font-weight:800;margin:4px 0 2px;letter-spacing:-.5px;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kpi-det{font-size:11.5px;color:var(--muted)}
+.grid{display:grid;gap:18px}
+.g2{grid-template-columns:1fr 1fr}
+.g3{grid-template-columns:repeat(3,1fr)}
+.g-donut{grid-template-columns:270px 1fr}
+@media(max-width:900px){.g2,.g3,.g-donut{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px 20px;
+  box-shadow:0 1px 2px rgba(16,24,40,.04);margin-bottom:18px;overflow:hidden}
+.card h3{margin:0 0 2px;font-size:15.5px;letter-spacing:-.2px}
+.card-sub{margin:0 0 12px;color:var(--muted);font-size:12.5px}
+.chart{width:100%;height:auto;display:block}
+.dona-ancha{max-width:640px;margin:0 auto}
+.leyenda{display:flex;flex-direction:column;gap:7px;justify-content:center}
+.leyenda-item{display:flex;align-items:center;gap:8px;font-size:13px;
+  border-bottom:1px dashed #eef1f6;padding-bottom:6px}
+.leyenda-item:last-child{border-bottom:0}
+.punto{width:10px;height:10px;border-radius:3px;flex:0 0 auto}
+.leyenda-lab{flex:1;color:#374151}
+.leyenda-val{font-variant-numeric:tabular-nums;font-weight:700;color:var(--ink);font-size:12.5px}
+.tabla-wrap{overflow:auto;max-height:560px;border:1px solid var(--line);border-radius:12px}
+table{border-collapse:collapse;width:100%;font-size:12.5px;background:#fff}
+thead th{position:sticky;top:0;background:#f8fafc;text-align:left;padding:9px 10px;
+  font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:#475569;
+  border-bottom:1px solid var(--line);white-space:nowrap;z-index:1}
+tbody td{padding:8px 10px;border-bottom:1px solid #f1f4f9;vertical-align:top}
+tbody tr:hover{background:#f8fbff}
+.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.chip{display:inline-block;padding:2px 9px;border-radius:999px;color:#fff;font-size:11px;
+  font-weight:700;white-space:nowrap}
+.t-all{min-width:990px}
+.t-all td:nth-child(12){display:none}
+.t-all th:nth-child(12){display:none}
+.t-all td:nth-child(1),.t-all td:nth-child(2),.t-all td:nth-child(3),
+.t-all td:nth-child(4),.t-all td:nth-child(5),.t-all td:nth-child(6){white-space:nowrap}
+.t-all td:nth-child(7){width:190px;min-width:170px;max-width:190px}
+.t-all td.num{white-space:nowrap}
+.t-all th{white-space:nowrap}
+.t-datos td,.t-datos th{white-space:normal}
+.t-comp{font-size:12px}
+.t-all td,.t-all th{padding:7px 8px}
+.t-all td:nth-child(1){width:58px} .t-all td:nth-child(2){width:104px}
+.t-all td:nth-child(3){width:82px} .t-all td:nth-child(4){width:92px}
+.t-all td:nth-child(5){width:92px} .t-all td:nth-child(6){width:84px}
+.t-all td:nth-child(8),.t-all td:nth-child(9){width:98px}
+.t-all td:nth-child(11){width:112px}
+.t-comp th,.t-comp td{padding:7px 8px}
+.t-comp td:first-child{white-space:nowrap}
+.t-datos.num td{white-space:nowrap}
+.vacio{color:var(--muted);font-size:13px}
+.lista-obs{margin:0;padding-left:20px;font-size:13px;color:#374151}
+.lista-obs li{margin-bottom:4px}
+.notas{font-size:12.5px;color:#4b5563;padding-left:20px;margin:0}
+.notas li{margin-bottom:6px}
+code{background:#f1f5f9;padding:1px 5px;border-radius:4px;font-size:12px}
+.filtros{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;align-items:center}
+.filtros input,.filtros select{padding:7px 10px;border:1px solid var(--line);border-radius:9px;
+  font-size:13px;background:#fff;color:var(--ink)}
+.filtros input[type=search]{min-width:230px}
+.filtros .btn{padding:7px 13px;border-radius:9px;border:1px solid var(--brand);
+  background:var(--brand);color:#fff;font-size:13px;font-weight:600;cursor:pointer}
+.filtros .btn.sec{background:#fff;color:var(--brand)}
+.contador{font-size:12.5px;color:var(--muted);margin-left:auto}
+footer{text-align:center;color:var(--muted);font-size:12px;padding:26px 0 8px}
+.sep{height:1px;background:var(--line);margin:8px 0 18px}
+h2.sec{font-size:13px;text-transform:uppercase;letter-spacing:.1em;color:var(--muted);
+  margin:26px 0 12px;font-weight:800}"""
 
 
 # ---------------------------------------------------------------------------
@@ -1067,105 +1164,18 @@ def build_html(rows: list[dict], meta: dict, titulo: str) -> str:
       <li><strong>Cobertura de la comparación:</strong> {m['n_con_adj']} de {m['n']} sub-obras
           tienen ambos montos; {m['n'] - m['n_con_adj']} no tienen adjudicación
           (devueltas / sin adjudicar) y por eso quedan fuera de los porcentajes de ahorro.</li>
-      <li><strong>Distrito:</strong> corresponde a la columna «Distrito» del listado
-          ({', '.join(k for k, _ in dist)}).</li>
+      <li><strong>Distrito:</strong> corresponde a la columna «Distrito» del listado.
+          Las filas con esa celda vacía son proyectos devueltos y se informan en el
+          bloque «Devueltos sin distrito» (no se le asignan al distrito de la fila
+          anterior).</li>
+      <li><strong>Informes por distrito:</strong> se genera un informe aparte por
+          distrito ({', '.join(k for k, _ in dist)}) con el mismo criterio.</li>
       <li><strong>MMTO:</strong> las filas con código MMTO son intervenciones de
           mantenimiento, no obras de concurso.</li>
     </ul>"""
 
     # ---------------- CSS ----------------
-    css = """
-    :root{
-      --bg:#f4f6fa; --card:#ffffff; --ink:#1c2333; --muted:#6b7280; --line:#e6eaf1;
-      --brand:#0d6efd;
-    }
-    *{box-sizing:border-box}
-    body{margin:0;background:var(--bg);color:var(--ink);
-      font:15px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
-    .wrap{max-width:1240px;margin:0 auto;padding:0 20px 64px}
-    header.hero{background:linear-gradient(135deg,#0b2a5b 0%,#0d6efd 55%,#20c997 130%);
-      color:#fff;padding:38px 20px 44px;margin-bottom:-26px}
-    .hero-in{max-width:1200px;margin:0 auto}
-    .hero h1{margin:0 0 6px;font-size:30px;letter-spacing:-.4px}
-    .hero p{margin:0;opacity:.92;font-size:14px}
-    .badge{display:inline-block;background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.28);
-      padding:3px 10px;border-radius:999px;font-size:12px;margin-top:14px}
-    .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(178px,1fr));gap:12px;
-      margin:0 0 22px;position:relative;z-index:2}
-    .kpi{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:13px 15px;
-      min-width:0;
-      box-shadow:0 1px 2px rgba(16,24,40,.04);border-top:3px solid var(--k)}
-    .kpi-label{font-size:10.5px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);
-      font-weight:700}
-    .kpi-val{font-size:20px;font-weight:800;margin:4px 0 2px;letter-spacing:-.5px;
-      white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-    .kpi-det{font-size:11.5px;color:var(--muted)}
-    .grid{display:grid;gap:18px}
-    .g2{grid-template-columns:1fr 1fr}
-    .g3{grid-template-columns:repeat(3,1fr)}
-    .g-donut{grid-template-columns:270px 1fr}
-    @media(max-width:900px){.g2,.g3,.g-donut{grid-template-columns:1fr}}
-    .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px 20px;
-      box-shadow:0 1px 2px rgba(16,24,40,.04);margin-bottom:18px;overflow:hidden}
-    .card h3{margin:0 0 2px;font-size:15.5px;letter-spacing:-.2px}
-    .card-sub{margin:0 0 12px;color:var(--muted);font-size:12.5px}
-    .chart{width:100%;height:auto;display:block}
-    .dona-ancha{max-width:640px;margin:0 auto}
-    .leyenda{display:flex;flex-direction:column;gap:7px;justify-content:center}
-    .leyenda-item{display:flex;align-items:center;gap:8px;font-size:13px;
-      border-bottom:1px dashed #eef1f6;padding-bottom:6px}
-    .leyenda-item:last-child{border-bottom:0}
-    .punto{width:10px;height:10px;border-radius:3px;flex:0 0 auto}
-    .leyenda-lab{flex:1;color:#374151}
-    .leyenda-val{font-variant-numeric:tabular-nums;font-weight:700;color:var(--ink);font-size:12.5px}
-    .tabla-wrap{overflow:auto;max-height:560px;border:1px solid var(--line);border-radius:12px}
-    table{border-collapse:collapse;width:100%;font-size:12.5px;background:#fff}
-    thead th{position:sticky;top:0;background:#f8fafc;text-align:left;padding:9px 10px;
-      font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:#475569;
-      border-bottom:1px solid var(--line);white-space:nowrap;z-index:1}
-    tbody td{padding:8px 10px;border-bottom:1px solid #f1f4f9;vertical-align:top}
-    tbody tr:hover{background:#f8fbff}
-    .num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
-    .chip{display:inline-block;padding:2px 9px;border-radius:999px;color:#fff;font-size:11px;
-      font-weight:700;white-space:nowrap}
-    .t-all{min-width:990px}
-    .t-all td:nth-child(12){display:none}
-    .t-all th:nth-child(12){display:none}
-    .t-all td:nth-child(1),.t-all td:nth-child(2),.t-all td:nth-child(3),
-    .t-all td:nth-child(4),.t-all td:nth-child(5),.t-all td:nth-child(6){white-space:nowrap}
-    .t-all td:nth-child(7){width:190px;min-width:170px;max-width:190px}
-    .t-all td.num{white-space:nowrap}
-    .t-all th{white-space:nowrap}
-    .t-datos td,.t-datos th{white-space:normal}
-    .t-comp{font-size:12px}
-    .t-all td,.t-all th{padding:7px 8px}
-    .t-all td:nth-child(1){width:58px} .t-all td:nth-child(2){width:104px}
-    .t-all td:nth-child(3){width:82px} .t-all td:nth-child(4){width:92px}
-    .t-all td:nth-child(5){width:92px} .t-all td:nth-child(6){width:84px}
-    .t-all td:nth-child(8),.t-all td:nth-child(9){width:98px}
-    .t-all td:nth-child(11){width:112px}
-    .t-comp th,.t-comp td{padding:7px 8px}
-    .t-comp td:first-child{white-space:nowrap}
-    .t-datos.num td{white-space:nowrap}
-    .vacio{color:var(--muted);font-size:13px}
-    .lista-obs{margin:0;padding-left:20px;font-size:13px;color:#374151}
-    .lista-obs li{margin-bottom:4px}
-    .notas{font-size:12.5px;color:#4b5563;padding-left:20px;margin:0}
-    .notas li{margin-bottom:6px}
-    code{background:#f1f5f9;padding:1px 5px;border-radius:4px;font-size:12px}
-    .filtros{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;align-items:center}
-    .filtros input,.filtros select{padding:7px 10px;border:1px solid var(--line);border-radius:9px;
-      font-size:13px;background:#fff;color:var(--ink)}
-    .filtros input[type=search]{min-width:230px}
-    .filtros .btn{padding:7px 13px;border-radius:9px;border:1px solid var(--brand);
-      background:var(--brand);color:#fff;font-size:13px;font-weight:600;cursor:pointer}
-    .filtros .btn.sec{background:#fff;color:var(--brand)}
-    .contador{font-size:12.5px;color:var(--muted);margin-left:auto}
-    footer{text-align:center;color:var(--muted);font-size:12px;padding:26px 0 8px}
-    .sep{height:1px;background:var(--line);margin:8px 0 18px}
-    h2.sec{font-size:13px;text-transform:uppercase;letter-spacing:.1em;color:var(--muted);
-      margin:26px 0 12px;font-weight:800}
-    """
+    css = CSS
 
     # ---------------- JS (filtros + export CSV) ----------------
     js = """

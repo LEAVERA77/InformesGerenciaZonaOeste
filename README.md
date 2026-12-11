@@ -115,7 +115,12 @@ o paso por paso:
 python3 extractor/parse_pdf.py "datos/origen/Obras Gerencia Zona Oeste 2026.pdf" -o datos
 python3 generar_informe.py -i datos/obras.json -o informes/informe_zona_oeste.html
 python3 exportar_docx.py   -i datos/obras.json -o informes/informe_zona_oeste.docx
+python3 informes_distrito.py            # un informe por distrito (HTML + DOCX)
 ```
+
+`build.sh` corre los cuatro pasos. `informes_distrito.py` acepta
+`--distrito Nogoyá` (repetible), `--formato html|docx|ambos`, `--sin-anexo`
+y `-d` para el directorio de salida.
 
 Requisitos: Python 3.9+, `pymupdf`, `flask`, `python-docx` y `matplotlib`.
 El informe HTML no necesita internet: los gráficos son SVG generados en el
@@ -156,6 +161,27 @@ servidor.
 - Portada con las fichas de indicadores y el gráfico de distritos, y luego las
   mismas secciones del informe web con gráficos y tablas nativas de Word
   (encabezados repetidos y filas que no se cortan entre páginas).
+
+### Informes por distrito
+
+Además del informe general se genera **un informe independiente por distrito**
+(Paraná, Nogoyá y María Grande), con el mismo diseño y las mismas secciones
+(categorías, estados, ahorro, contratistas, evolución, obras relevantes y
+anexo), más una nota con el alcance del distrito.
+
+El filtro es la columna `Distrito` del listado. **Las filas con la celda
+`Distrito` vacía son proyectos devueltos**: no se le asignan a ningún distrito
+(no se heredan de la fila anterior) y se informan en un bloque aparte,
+`Devueltos sin distrito`, que no se suma a los totales de ningún distrito.
+
+- Consola: `python3 informes_distrito.py` → `informes/informe_distrito_*.docx|.html`
+  y `informes/informe_devueltos_sin_distrito.*`.
+- Página sin servidor: botón **«Informes por distrito»** (descarga un `.docx`
+  por distrito, incluido el bloque de devueltos) y la casilla
+  **«Devueltos sin distrito»** para incluirlos en el informe general.
+- API Flask: `POST /generar` deja los informes en `informes/distritos/` y los
+  lista en `por_distrito`; se descargan con
+  `GET /distrito/<nombre>/docx|html`.
 
 ## Clasificación de obras
 
@@ -233,6 +259,7 @@ Si el PDF cambia de estructura, los límites de columna están todos juntos en
 ├── build.sh                     # pipeline completo por consola
 ├── generar_informe.py           # métricas + gráficos SVG + informe HTML
 ├── exportar_docx.py             # informe Word A4 (encabezado + nº de página)
+├── informes_distrito.py         # informe por distrito (HTML + Word)
 ├── extractor/
 │   └── parse_pdf.py             # PDF -> datos/obras.json + obras.csv
 ├── datos/
@@ -242,7 +269,9 @@ Si el PDF cambia de estructura, los límites de columna están todos juntos en
 │   └── obras.csv                # misma info en CSV (;) para Excel
 ├── informes/
 │   ├── informe_zona_oeste.html  # informe web (autocontenido)
-│   └── informe_zona_oeste.docx  # informe Word A4
+│   ├── informe_zona_oeste.docx  # informe Word A4
+│   ├── informe_distrito_*.html|.docx        # un informe por distrito
+│   └── informe_devueltos_sin_distrito.*     # celdas «Distrito» vacías
 ├── Dockerfile · Procfile        # despliegue
 └── requirements.txt
 ```
