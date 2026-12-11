@@ -608,7 +608,7 @@ def caratula(doc, m: dict, anio: str, meta: dict, titulo: str = "Informe de obra
     linea(f"Ejercicio {anio}", 14, color=GRIS_TXT, antes=6, despues=0)
     linea("Distritos, estados, montos oficiales y adjudicados, contratistas y plazos",
           10.5, color=GRIS_TXT, antes=120)
-    linea(f"{m['n']} sub-obras · {m['n_expedientes']} expedientes",
+    linea(f"{m['n']} obras · {m['n_expedientes']} expedientes",
           11, bold=True, color=AZUL, antes=8)
     linea(f"Fuente: {meta.get('archivo', 'listado de obras')}",
           8.5, color=GRIS_TXT, antes=110)
@@ -645,7 +645,7 @@ def portada(doc, m: dict, anio: str, meta: dict) -> None:
 
     doc.add_paragraph()
     imagen(doc, _portada_grafico(m), 16.5)
-    nota(doc, "Composición de las sub-obras por distrito: cantidad y porcentaje de cada "
+    nota(doc, "Composición de las obras por distrito: cantidad y porcentaje de cada "
               "porción, con la referencia al costado.")
     doc.add_paragraph()
 
@@ -769,7 +769,7 @@ def graf_dona_referencias(items: list[tuple[str, float, str]], centro: str = "",
 def _portada_grafico(m: dict) -> io.BytesIO:
     dist = sorted(m["por_distrito"].items(), key=lambda kv: -kv[1]["n"])
     items = [(k, v["n"], _color_distrito(k, i)) for i, (k, v) in enumerate(dist)]
-    return graf_dona_referencias(items, sub="sub-obras")
+    return graf_dona_referencias(items, sub="obras")
 
 
 def construir(rows: list[dict], meta: dict, anio: str | None = None,
@@ -805,12 +805,12 @@ def construir(rows: list[dict], meta: dict, anio: str | None = None,
     dist = sorted(m["por_distrito"].items(), key=lambda kv: -kv[1]["n"])
     top = dist[0] if dist else ("—", {"n": 0})
     resumen = (
-        f"El listado reúne {m['n']} sub-obras correspondientes a {m['n_expedientes']} "
+        f"El listado reúne {m['n']} obras correspondientes a {m['n_expedientes']} "
         f"expedientes, distribuidas en {m['n_localidades']} distritos de la Gerencia Zona Oeste. "
         f"El monto oficial total asciende a {money(m['tot_of'])} y el monto adjudicado a "
         f"{money(m['tot_adj'])}, con un ahorro global de {money(m['dif_total'])} "
         f"({pct(m['dif_pct'])} del presupuesto oficial). "
-        f"El distrito con mayor cantidad de obras es {top[0]} con {top[1]['n']} sub-obras "
+        f"El distrito con mayor cantidad de obras es {top[0]} con {top[1]['n']} obras "
         f"({pct(top[1]['n'] / m['n'] * 100 if m['n'] else 0)}). "
 
     )
@@ -834,7 +834,7 @@ def construir(rows: list[dict], meta: dict, anio: str | None = None,
 
     hdr = ["Indicador", "Valor", "Detalle"]
     filas = [
-        ["Obras / sub-obras", str(m["n"]),
+        ["Obras", str(m["n"]),
          f"{m['n_expedientes']} expedientes · {m['n_localidades']} distritos"],
         ["Monto oficial", money(m["tot_of"]), "presupuesto de referencia"],
         ["Monto adjudicado", money(m["tot_adj"]), f"{m['n_con_adj']} obras con adjudicación"],
@@ -857,7 +857,7 @@ def construir(rows: list[dict], meta: dict, anio: str | None = None,
     items = [(k, v["n"], _color_distrito(k, i)) for i, (k, v) in enumerate(dist)]
     imagen(doc, graf_dona_referencias(items, centro=str(m["n"]), sub="obras",
                                       ancho=7.0, alto=2.5), 16.5)
-    nota(doc, "Figura 1. Participación de cada distrito sobre el total de sub-obras.")
+    nota(doc, "Figura 1. Participación de cada distrito sobre el total de obras.")
 
     subtitulo(doc, "Detalle por distrito")
     filas = []
@@ -894,7 +894,7 @@ def construir(rows: list[dict], meta: dict, anio: str | None = None,
              for i, (k, v) in enumerate(est)]
     imagen(doc, graf_dona(items, pct(m["n_finalizadas"] / m["n"] * 100 if m["n"] else 0, 0),
                           "finalizadas", ancho=6.7, alto=2.6), 15.5)
-    nota(doc, "Figura 3. Distribución de las sub-obras según el estado informado: "
+    nota(doc, "Figura 3. Distribución de las obras según el estado informado: "
               "cantidad y porcentaje dentro de cada porción, con la referencia al costado.")
 
     filas = [[ETIQUETA_ESTADO.get(k, k), str(v["n"]),
@@ -1052,7 +1052,7 @@ def construir(rows: list[dict], meta: dict, anio: str | None = None,
         y, mo = key.split("-")
         items.append((f"{MESES[int(mo) - 1]}{y[2:]}", m["por_mes"][key]["n"], "#0D6EFD"))
     imagen(doc, graf_barras_v(items, ancho=6.7, alto=2.6, tam=10), 17.0)
-    nota(doc, "Figura 7. Cantidad de sub-obras según el mes de carga del expediente.")
+    nota(doc, "Figura 7. Cantidad de obras según el mes de carga del expediente.")
 
     # Categorías de obra: inversión (limpieza de traza, podas, mantenimiento),
     # mandatorias y Secretaría de Energía.
@@ -1162,18 +1162,18 @@ def construir(rows: list[dict], meta: dict, anio: str | None = None,
     notas = [
         f"Fuente: {meta.get('archivo', 'listado de obras')} "
         f"({meta.get('paginas', '?')} páginas). Extracción automática por coordenadas del PDF.",
-        f"Unidad de análisis: sub-obra (una fila del listado). Un expediente puede contener "
-        f"varias sub-obras ({m['n_expedientes']} expedientes → {m['n']} sub-obras).",
+        f"Unidad de análisis: obra (una fila del listado). Un expediente puede contener "
+        f"varias obras ({m['n_expedientes']} expedientes → {m['n']} obras).",
         "Monto oficial y adjudicado: suma de los importes declarados. El ahorro se calcula "
         "como monto oficial − monto adjudicado; un valor negativo indica adjudicación por "
         "encima del presupuesto oficial.",
-        f"Cobertura de la comparación: {m['n_con_adj']} de {m['n']} sub-obras tienen ambos "
+        f"Cobertura de la comparación: {m['n_con_adj']} de {m['n']} obras tienen ambos "
         f"montos; las restantes ({m['n'] - m['n_con_adj']}) no tienen adjudicación "
         f"(devueltas o sin adjudicar) y quedan fuera de los porcentajes de ahorro.",
         "Distrito: columna «Distrito» del listado (" + ", ".join(k for k, _ in dist) + ").",
         "Obras mandatorias: las obras de concurso del listado. MMTO: las filas con código "
         "MMTO corresponden a intervenciones de mantenimiento, no a obras de concurso.",
-        "Anexo: incluye el detalle completo de las sub-obras en hoja horizontal; "
+        "Anexo: incluye el detalle completo de las obras en hoja horizontal; "
         "se puede omitir al generar el informe.",
     ]
     for n in notas:
@@ -1191,7 +1191,7 @@ def construir(rows: list[dict], meta: dict, anio: str | None = None,
     sec = doc.add_section(WD_SECTION.NEW_PAGE)
     configurar_seccion(sec, encabezado, pie_izq, horizontal=True)
     titulo_seccion(doc, "A", "Anexo · detalle completo de obras")
-    nota(doc, f"{m['n']} sub-obras ordenadas por expediente. "
+    nota(doc, f"{m['n']} obras ordenadas por expediente. "
               f"Los importes se expresan en pesos.", size=8.5)
 
     filas = [[r["expte"], r.get("concurso_compras") or "—",

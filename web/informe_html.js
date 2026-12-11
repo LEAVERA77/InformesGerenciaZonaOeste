@@ -270,7 +270,7 @@ export function buildInforme(rows, meta, titulo, opciones = {}) {
 
   /* -------------------------------------------------------------- KPIs */
   const kpis = [
-    kpi("Obras / sub-obras", `${m.n}`, `${m.nExpedientes} expedientes · ${m.nLocalidades} distritos`, "#0d6efd"),
+    kpi("Obras", `${m.n}`, `${m.nExpedientes} expedientes · ${m.nLocalidades} distritos`, "#0d6efd"),
     kpi("Monto oficial", `$ ${mm(m.totOf)}`, `${money(m.totOf)} licitados`, "#6f42c1"),
     kpi("Monto adjudicado", `$ ${mm(m.totAdj)}`, `${money(m.totAdj)} · ${m.nConAdj} obras`, "#198754"),
     kpi("Ahorro total", `$ ${mm(m.difTotal)}`, `${money(m.difTotal)} · ${pct(m.difPct)}`, "#fd7e14"),
@@ -612,12 +612,12 @@ export function buildInforme(rows, meta, titulo, opciones = {}) {
   const notas = `<ul class="notas">
     <li><strong>Fuente:</strong> ${esc(meta.archivo || "listado de obras")} (${meta.paginas || "?"} páginas),
         procesado en el navegador con extracción por coordenadas.</li>
-    <li><strong>Unidad de análisis:</strong> sub-obra (una fila del listado). Un expediente puede
-        contener varias sub-obras (${m.nExpedientes} expedientes → ${m.n} sub-obras).</li>
+    <li><strong>Unidad de análisis:</strong> obra (una fila del listado). Un expediente puede
+        contener varias obras (${m.nExpedientes} expedientes → ${m.n} obras).</li>
     <li><strong>Monto oficial / adjudicado:</strong> suma de los importes declarados. El
         <em>ahorro</em> es <code>monto oficial − monto adjudicado</code>; un valor negativo indica
         adjudicación por encima del presupuesto oficial.</li>
-    <li><strong>Cobertura de la comparación:</strong> ${m.nConAdj} de ${m.n} sub-obras tienen ambos
+    <li><strong>Cobertura de la comparación:</strong> ${m.nConAdj} de ${m.n} obras tienen ambos
         montos; las restantes (${m.n - m.nConAdj}) no tienen adjudicación y quedan fuera de los
         porcentajes de ahorro.</li>
     <li><strong>Distrito:</strong> columna «Distrito» del listado (${dist.map(([k]) => esc(k)).join(", ")}).
@@ -646,11 +646,11 @@ export function buildInforme(rows, meta, titulo, opciones = {}) {
 <header class="hero"><div class="hero-in">
   <h1>${esc(titulo)}</h1>
   <p>Informe ejecutivo de obras · distribución por distrito, estados, montos oficiales y adjudicados${distritos && distritos.length < 3 ? ` · ${distritos.join(" · ")}` : ""}</p>
-  <span class="badge">Generado el ${new Date().toLocaleString("es-AR", { dateStyle: "short", timeStyle: "short" })} · ${m.n} sub-obras · ${m.nExpedientes} expedientes</span>
+  <span class="badge">Generado el ${new Date().toLocaleString("es-AR", { dateStyle: "short", timeStyle: "short" })} · ${m.n} obras · ${m.nExpedientes} expedientes</span>
 </div></header>
 <div class="wrap">
   ${soloDistrito ? `<p style="border-left:4px solid #c2410c;background:#fff7ed;padding:10px 14px;border-radius:8px;font-size:13px;color:#7c2d12;margin:0 0 14px">
-    <strong>Informe del distrito ${esc(soloDistrito)}:</strong> incluye las ${m.n} sub-obras que
+    <strong>Informe del distrito ${esc(soloDistrito)}:</strong> incluye las ${m.n} obras que
     tienen «${esc(soloDistrito)}» en la columna «Distrito» del listado. Las filas con esa celda
     vacía son proyectos devueltos y no se asignan a ningún distrito.</p>` : ""}
   <div class="kpis">${kpis}</div>
@@ -658,7 +658,7 @@ export function buildInforme(rows, meta, titulo, opciones = {}) {
   <h2 class="sec">1 · Distribución por distrito</h2>
   <div class="grid g2">
     ${card("% de obras por distrito", `<div class="chart-box dona"><canvas id="chDist"></canvas></div>`,
-    "Participación de cada distrito sobre el total de sub-obras del listado.")}
+    "Participación de cada distrito sobre el total de obras del listado.")}
     ${card("Monto oficial por distrito", `<div class="chart-box"><canvas id="chDistMonto"></canvas></div>`,
     "Importe licitado acumulado en cada distrito.")}
   </div>
@@ -667,7 +667,7 @@ export function buildInforme(rows, meta, titulo, opciones = {}) {
   <h2 class="sec">2 · Estado de las obras</h2>
   <div class="grid g2">
     ${card("% de obras por estado", `<div class="chart-box alto"><canvas id="chEstado"></canvas></div>`,
-    "Situación actual de cada sub-obra según la columna «Estado».")}
+    "Situación actual de cada obra según la columna «Estado».")}
     ${card("Avance de gestión", `<div class="grid g2" style="gap:12px">
         ${kpi("Finalizadas", num(m.nFinalizadas), pct(m.nFinalizadas / m.n * 100) + " del total", "#198754")}
         ${kpi("En ejecución", num(m.nEjecucion), pct(m.nEjecucion / m.n * 100) + " del total", "#0d6efd")}
@@ -679,7 +679,7 @@ export function buildInforme(rows, meta, titulo, opciones = {}) {
     ${card("Detalle por estado", tablaEst)}
     ${card("Motivos de devolución / cierre", obsHTML, "Observaciones registradas en las obras devueltas.")}
   </div>
-  ${card("Matriz distrito × estado", heat, "Cantidad de sub-obras en cada combinación. El color indica concentración.")}
+  ${card("Matriz distrito × estado", heat, "Cantidad de obras en cada combinación. El color indica concentración.")}
 
   <h2 class="sec">3 · Monto oficial vs. monto adjudicado</h2>
   ${card("Ahorro medio por distrito", `<div class="chart-box"><canvas id="chAhorroDist"></canvas></div>`,
@@ -733,7 +733,7 @@ export function buildInforme(rows, meta, titulo, opciones = {}) {
     "Comparación de importes entre categorías de obra.")}
     ${card("Detalle por categoría", tablaCat, "Cantidad, participación, montos y ahorro medio de cada categoría.")}
   </div>
-  ${card("Categoría por distrito", tablaCatDist, "Cantidad de sub-obras de cada categoría en cada distrito.")}
+  ${card("Categoría por distrito", tablaCatDist, "CANTX en cada distrito.")}
 
   <h2 class="sec">6 · Obras más relevantes por monto</h2>
   ${card("Top 12 obras por monto oficial", tablaTop, "Ordenadas por importe oficial.")}

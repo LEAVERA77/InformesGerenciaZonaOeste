@@ -73,6 +73,26 @@
   .pill{background:rgba(47,123,255,.14);border:1px solid #2b4677;border-radius:99px;padding:3px 11px;font-size:13px}
   .archivo{color:var(--muted);font-size:12.5px;margin:6px 0 18px;word-break:break-word}
   .acciones{display:flex;flex-wrap:wrap;gap:10px}
+  /* Barra de controles siempre visible: queda pegada arriba al desplazarse */
+  #barra-fija{
+    position:sticky;top:0;z-index:50;
+    margin:18px -26px 0;padding:12px 26px 10px;
+    background:linear-gradient(180deg,rgba(16,30,56,.98),rgba(12,24,45,.98));
+    border-top:1px solid var(--line);border-bottom:1px solid var(--line);
+    backdrop-filter:blur(6px);box-shadow:0 14px 26px -22px #000;
+  }
+  #barra-fija .acciones{margin:0}
+  #barra-fija .distritos{margin-top:12px}
+  #barra-fija .barra-pie{display:flex;flex-wrap:wrap;align-items:center;gap:16px;margin-top:10px}
+  #barra-fija .opcion{margin:0;font-size:12.5px}
+  #barra-fija .barra-pie small{flex:1;min-width:220px;font-size:12px;line-height:1.35}
+  #barra-fija .distritos{margin-top:10px}
+  #barra-fija .distritos label{padding:7px 12px;font-size:13.5px}
+  @media(max-width:720px){
+    #barra-fija{margin:14px -16px 0;padding:12px 16px}
+    #barra-fija .btn{font-size:13px;padding:10px 14px}
+    #barra-fija .distritos label{padding:7px 10px;font-size:13px}
+  }
   .opcion{display:flex;gap:10px;align-items:flex-start;margin-top:16px;padding:12px 14px;border:1px solid var(--line);
     border-radius:12px;background:rgba(255,255,255,.03);font-size:14px;cursor:pointer}
   .opcion input{margin-top:2px;width:16px;height:16px;accent-color:var(--brand);cursor:pointer}
@@ -153,12 +173,12 @@
     <p class="demo-linea">¿No tenés el PDF a mano? <button class="btn btn-ghost" id="btn-demo">Probar con el listado de ejemplo 2026</button></p>
 
     <div id="resultado" hidden>
-      <div id="resumen"></div>
-      <section id="revision" hidden aria-live="polite"></section>
+      <div id="barra-fija">
       <div class="acciones">
         <button class="btn btn-prim" id="btn-docx">⬇ Descargar informe en Word (.docx)</button>
         <button class="btn btn-sec" id="btn-html">Ver informe web</button>
         <button class="btn btn-ghost" id="btn-bajar-html">Descargar HTML</button>
+        <button class="btn btn-sec" id="btn-distritos">🗂 Informes por distrito</button>
       </div>
       <div class="distritos" role="group" aria-label="Distritos a incluir">
         <label for="dist-parana"><input type="checkbox" class="distrito" id="dist-parana" value="Paraná" checked>Paraná</label>
@@ -167,18 +187,17 @@
         <label for="dist-sindistrito"><input type="checkbox" class="distrito" id="dist-sindistrito" value="Devueltos sin distrito">Devueltos sin distrito</label>
         <label class="todos" for="dist-todos"><input type="checkbox" id="dist-todos" checked>Los tres juntos</label>
       </div>
-      <div class="acciones" style="margin-top:10px">
-        <button class="btn btn-sec" id="btn-distritos">🗂 Informes por distrito (uno por cada uno)</button>
+      <div class="barra-pie">
+        <label class="opcion" for="con-anexo">
+          <input type="checkbox" id="con-anexo" checked>
+          <span>Incluir el anexo con el detalle completo de las obras</span>
+        </label>
+        <small class="opcion" style="color:var(--muted)">Los informes por distrito se generan uno por cada
+          distrito marcado (la celda «Distrito» vacía = proyecto devuelto).</small>
       </div>
-      <p class="opcion" style="margin-top:8px">Genera un informe Word independiente por cada distrito
-        (Paraná, Nogoyá y María Grande) y otro con las obras devueltas que no tienen distrito.
-        En el listado, la celda «Distrito» vacía corresponde a proyectos devueltos: no se le
-        asigna al distrito de la fila anterior.</p>
-      <label class="opcion" for="con-anexo">
-        <input type="checkbox" id="con-anexo" checked>
-        <span>Incluir el anexo con el detalle completo de las obras
-          <small>(desmarcalo si querés un informe más corto, sin el listado de todas las sub-obras)</small></span>
-      </label>
+      </div>
+      <div id="resumen"></div>
+      <section id="revision" hidden aria-live="polite"></section>
     </div>
   </section>
 
@@ -198,14 +217,14 @@
     <div><b>5 · Contratistas</b><br>Ranking por monto y participación.</div>
     <div><b>6 · Evolución</b><br>Altas por mes, categoría de obra y plazos.</div>
     <div><b>7 · Top de obras</b><br>Las 12 obras de mayor monto oficial.</div>
-    <div><b>Anexo</b><br>Detalle completo de todas las sub-obras.</div>
+    <div><b>Anexo</b><br>Detalle completo de todas las obras.</div>
   </div>
 
   <details>
     <summary>¿Cómo se procesan los datos?</summary>
     <p>El PDF se analiza palabra por palabra con <code>pdf.js</code>. Cada palabra se asigna a una
     columna según su coordenada X y a una fila según su coordenada Y; luego se propagan las
-    celdas combinadas (expediente, distrito, estado) hacia las sub-obras que las comparten.</p>
+    celdas combinadas (expediente, distrito, estado) hacia las obras que las comparten.</p>
     <p>El documento Word se arma con la librería <code>docx</code> y los gráficos con
     <code>Chart.js</code>, todo dentro del navegador. Ningún dato sale de tu equipo.</p>
   </details>

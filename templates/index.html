@@ -246,7 +246,7 @@
 
   function pintar(d){
     document.getElementById('resumen').innerHTML =
-      '<strong>' + d.archivo + '</strong> · ' + d.subobras + ' sub-obras · ' +
+      '<strong>' + d.archivo + '</strong> · ' + d.subobras + ' obras · ' +
       d.expedientes + ' expedientes · ' + d.localidades + ' distritos · ' + d.generado +
       (d.docx ? '' : ' · <span style="color:#dc3545">el .docx no se pudo generar</span>');
     document.getElementById('kpis').innerHTML = [

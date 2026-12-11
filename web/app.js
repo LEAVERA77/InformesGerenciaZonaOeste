@@ -163,7 +163,11 @@ function sincronizarDistritos() {
     pintarResumen(estado.obras, estado.meta, estado.nombre);
     // si la revisión quedó visible, volver a la zona de carga para no perderla
     const rev = $("revision");
-    if (rev && !rev.hidden) rev.scrollIntoView({ behavior: "smooth", block: "start" });
+    // se desplaza a la revisión dejando la barra fija a la vista
+    if (rev && !rev.hidden) {
+      const y = rev.getBoundingClientRect().top + window.scrollY - 76;
+      window.scrollTo({ top: y, behavior: "smooth" });
+    }
   }
 }
 
@@ -199,7 +203,9 @@ function pintarResumen(obras, meta, nombre) {
       ${sel.elegidos.length < DISTRITOS.length
         ? `· Incluye: <strong>${sel.elegidos.join(", ")}</strong>` : ""}</p>`;
   $("resultado").hidden = false;
-  $("resultado").scrollIntoView({ behavior: "smooth", block: "start" });
+  // la barra de controles ya es fija (sticky): se muestra desde el principio
+  const barra = document.getElementById("barra-fija");
+  if (barra) barra.scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
 /* ------------------------------------------- revisión de la clasificación */

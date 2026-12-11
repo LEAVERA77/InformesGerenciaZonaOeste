@@ -138,7 +138,7 @@ def _segunda_parte(rows: list[dict], m: dict, color: str) -> str:
     cats = [(k, m["por_categoria"][k]) for k in G.CATEGORIAS if k in m["por_categoria"]]
     items_cat = [(G.cat_label(k), v["n"], G.CATEGORIA_COLOR.get(k, "#adb5bd")) for k, v in cats]
     donut_cat = G.svg_donut(
-        items_cat, centro=str(m["n"]), sub="sub-obras", barras=True,
+        items_cat, centro=str(m["n"]), sub="obras", barras=True,
         refs=[f"{v['n']} obras · {pct(share(v['n'], m['n']), 1)} · $ {mm(v['of'])}"
               for _, v in cats])
     ley_cat = ""   # la lista de referencias ya trae obras, % y monto
@@ -223,7 +223,7 @@ def build_html(rows: list[dict], meta: dict, distrito: str) -> str:
     titulo = f"Gerencia Zona Oeste · Distrito {distrito}"
 
     kpis = "".join([
-        kpi("Obras / sub-obras", f"{m['n']}",
+        kpi("Obras", f"{m['n']}",
             f"{m['n_expedientes']} expedientes", color),
         kpi("Monto oficial", f"$ {mm(m['tot_of'])}", f"{money(m['tot_of'])} licitados",
             "#6f42c1"),
@@ -239,7 +239,7 @@ def build_html(rows: list[dict], meta: dict, distrito: str) -> str:
     cats = [(k, m["por_categoria"][k]) for k in G.CATEGORIAS if k in m["por_categoria"]]
     items_cat = [(G.cat_label(k), v["n"], G.CATEGORIA_COLOR.get(k, "#adb5bd")) for k, v in cats]
     donut_cat = G.svg_donut(
-        items_cat, centro=str(m["n"]), sub="sub-obras", barras=True,
+        items_cat, centro=str(m["n"]), sub="obras", barras=True,
         refs=[f"{v['n']} obras · {pct(share(v['n'], m['n']), 1)} · $ {mm(v['of'])}"
               for _, v in cats])
     ley_cat = ""   # la lista de referencias ya trae obras, % y monto
@@ -324,13 +324,13 @@ def build_html(rows: list[dict], meta: dict, distrito: str) -> str:
   <div class="hero-in">
     <h1>{esc(titulo)}</h1>
     <p>Informe ejecutivo del distrito · {esc(meta.get('archivo', 'listado de obras'))}</p>
-    <span class="badge">Generado el {now.strftime('%d/%m/%Y %H:%M')} · {m['n']} sub-obras · {m['n_expedientes']} expedientes</span>
+    <span class="badge">Generado el {now.strftime('%d/%m/%Y %H:%M')} · {m['n']} obras · {m['n_expedientes']} expedientes</span>
   </div>
 </header>
 
 <div class="wrap">
   <p class="nota-regla"><strong>Cómo se armó este informe:</strong> se incluyen las
-  {m['n']} sub-obras que tienen <strong>{esc(distrito)}</strong> en la columna
+  {m['n']} obras que tienen <strong>{esc(distrito)}</strong> en la columna
   «Distrito» del listado. Las filas con esa celda vacía son proyectos devueltos y no
   se le asignan a ningún distrito.</p>
 
@@ -348,13 +348,13 @@ def build_html(rows: list[dict], meta: dict, distrito: str) -> str:
                         for k, v in sorted(cats, key=lambda kv: -kv[1]["of"])], ancho=560),
           "Importe licitado acumulado en cada categoría del distrito.")}
     {card("Obras por mes de carga", barras_mes,
-          "Cantidad de sub-obras del distrito según la fecha de carga del expediente.")}
+          "Cantidad de obras del distrito según la fecha de carga del expediente.")}
   </div>
 
   <h2 class="sec">2 · Estado de las obras</h2>
   <div class="grid g2">
     {card("% de obras por estado", f'<div class="grid g-donut">{donut_est}{ley_est}</div>',
-          "Situación de cada sub-obra según la columna «Estado».")}
+          "Situación de cada obra según la columna «Estado».")}
     {card("Detalle por estado", tabla_est)}
   </div>
 
@@ -424,8 +424,8 @@ def portada_distrito(doc, m: dict, anio: str, meta: dict, distrito: str) -> None
     # leyenda al costado (la misma pieza que usa la Figura 1), a todo el ancho.
     D.imagen(doc, D.graf_dona_referencias(
         [(G.cat_label(k), v["n"], G.CATEGORIA_COLOR.get(k, "#ADB5BD")) for k, v in cats],
-        centro=str(m["n"]), sub="sub-obras", ancho=6.9, alto=2.9), 17.0)
-    D.nota(doc, "Figura 0. Composición de las sub-obras del distrito por categoría: "
+        centro=str(m["n"]), sub="obras", ancho=6.9, alto=2.9), 17.0)
+    D.nota(doc, "Figura 0. Composición de las obras del distrito por categoría: "
                 "cantidad de obras y porcentaje dentro de cada porción de la dona.")
 
     fichas = [
@@ -503,7 +503,7 @@ def construir_docx(rows: list[dict], meta: dict, distrito: str,
                                                                       "of": 0.0})
     top_obra = max(rows, key=lambda r: r.get("monto_oficial") or 0, default=None)
     resumen = (
-        f"El distrito {distrito} reúne {m['n']} sub-obras de {m['n_expedientes']} "
+        f"El distrito {distrito} reúne {m['n']} obras de {m['n_expedientes']} "
         f"expedientes del listado de obras de la Gerencia Zona Oeste. "
         f"El monto oficial asciende a {money(m['tot_of'])} y el adjudicado a "
         f"{money(m['tot_adj'])}, con un ahorro de {money(m['dif_total'])} "
@@ -514,7 +514,7 @@ def construir_docx(rows: list[dict], meta: dict, distrito: str,
             f"Sobre las {m['n_con_adj']} obras con adjudicación, el ahorro promedio es de "
             f"{pct(m['ahorro_medio'])} (mediana {pct(m['ahorro_mediano'])}). ")
     resumen += (
-        f"La categoría con más sub-obras es {G.cat_label(top_cat[0])} "
+        f"La categoría con más obras es {G.cat_label(top_cat[0])} "
         f"({top_cat[1]['n']}) y el avance muestra {m['n_finalizadas']} obras finalizadas "
         f"({pct(share(m['n_finalizadas'], m['n']))}), {m['n_ejecucion']} en ejecución, "
         f"{m['n_devueltas']} devueltas y {m['n_sin_adj']} sin adjudicar."
@@ -529,7 +529,7 @@ def construir_docx(rows: list[dict], meta: dict, distrito: str,
         run.font.name = D.FUENTE
 
     filas = [
-        ["Obras / sub-obras", str(m["n"]), f"{m['n_expedientes']} expedientes"],
+        ["Obras", str(m["n"]), f"{m['n_expedientes']} expedientes"],
         ["Monto oficial", money(m["tot_of"]), "presupuesto de referencia"],
         ["Monto adjudicado", money(m["tot_adj"]), f"{m['n_con_adj']} obras con adjudicación"],
         ["Ahorro total", money(m["dif_total"]), f"{pct(m['dif_pct'])} del monto oficial"],
@@ -574,9 +574,9 @@ def construir_docx(rows: list[dict], meta: dict, distrito: str,
     r.font.name = D.FUENTE
     D.imagen(doc, D.graf_dona_referencias(
         [(G.cat_label(k), v["n"], G.CATEGORIA_COLOR.get(k, "#ADB5BD")) for k, v in cats],
-        centro=str(m["n"]), sub="sub-obras", ancho=6.7, alto=2.9), 17.0)
+        centro=str(m["n"]), sub="obras", ancho=6.7, alto=2.9), 17.0)
     D.nota(doc, "Figura 1. Composición de las obras del distrito por categoría: cada "
-                "referencia indica la categoría, la cantidad de sub-obras y su porcentaje.")
+                "referencia indica la categoría, la cantidad de obras y su porcentaje.")
     D.imagen(doc, D.graf_barras_h(
         [(G.cat_label(k), v["of"], G.CATEGORIA_COLOR.get(k, "#6F42C1"), "$ " + mm(v["of"]))
          for k, v in sorted(cats, key=lambda kv: -kv[1]["of"])], "", 6.7,
@@ -604,7 +604,7 @@ def construir_docx(rows: list[dict], meta: dict, distrito: str,
          for i, (k, v) in enumerate(est)],
         centro=pct(share(m["n_finalizadas"], m["n"]), 0), sub="finalizadas",
         ancho=6.9, alto=2.6), 16.5)
-    D.nota(doc, "Figura 3. Distribución de las sub-obras según el estado informado: "
+    D.nota(doc, "Figura 3. Distribución de las obras según el estado informado: "
                 "cantidad y porcentaje dentro de cada porción, con la referencia al costado.")
     filas = [[G.ETIQUETA_ESTADO.get(k, k), str(v["n"]), pct(share(v["n"], m["n"])),
               money(v["of"]), money(v["adj"]) if v["adj"] else "—",
@@ -686,7 +686,7 @@ def construir_docx(rows: list[dict], meta: dict, distrito: str,
         items.append((f"{G.MESES[int(mo) - 1]}{y[2:]}", m["por_mes"][k]["n"], color))
     if items:
         D.imagen(doc, D.graf_barras_v(items, ancho=6.7, alto=2.6, tam=10), 17.0)
-        D.nota(doc, "Figura 6. Sub-obras del distrito según el mes de carga del "
+        D.nota(doc, "Figura 6. Obras del distrito según el mes de carga del "
                     "expediente; cada barra lleva la cantidad.")
 
     # --- 7 · Obras más relevantes ---
@@ -712,7 +712,7 @@ def construir_docx(rows: list[dict], meta: dict, distrito: str,
     sec = doc.add_section(WD_SECTION.NEW_PAGE)
     D.configurar_seccion(sec, encabezado, pie_izq, horizontal=True)
     D.titulo_seccion(doc, "A", f"Anexo · detalle de las obras del distrito {distrito}")
-    D.nota(doc, f"{m['n']} sub-obras ordenadas por expediente. Importes en pesos.", size=8.5)
+    D.nota(doc, f"{m['n']} obras ordenadas por expediente. Importes en pesos.", size=8.5)
     filas = [[r_["expte"], r_.get("concurso_compras") or "—",
               G.fecha_ar(r_.get("fecha_carga")), G.cat_label(G.categoria(r_)),
               G.ETIQUETA_ESTADO.get(r_["estado"], r_["estado"]),
@@ -746,7 +746,7 @@ def generar_docx(rows: list[dict], meta: dict, distrito: str, anio: str | None =
 # Bloque de devueltos sin distrito
 # ---------------------------------------------------------------------------
 def build_html_devueltos(rows: list[dict], meta: dict) -> str:
-    """Ficha breve con las sub-obras devueltas que no tienen distrito."""
+    """Ficha breve con las obras devueltas que no tienen distrito."""
     m = G.metrics(rows)
     # La regla del listado dice que la celda vacía es un devuelto, pero hay
     # filas que la tienen vacía y figuran como FINALIZADA: se muestran aparte.
@@ -779,12 +779,12 @@ def build_html_devueltos(rows: list[dict], meta: dict) -> str:
   <div class="hero-in">
     <h1>Obras devueltas sin distrito</h1>
     <p>Filas con la celda «Distrito» vacía en el listado · Gerencia Zona Oeste</p>
-    <span class="badge">{m['n']} sub-obras · {m['n_expedientes']} expedientes · {money(m['tot_of'])}</span>
+    <span class="badge">{m['n']} obras · {m['n_expedientes']} expedientes · {money(m['tot_of'])}</span>
   </div>
 </header>
 <div class="wrap">
   <p class="nota-regla"><strong>Regla:</strong> en el listado, la celda «Distrito» vacía
-  corresponde a proyectos devueltos. Estas {m['n']} sub-obras no se incluyen en el
+  corresponde a proyectos devueltos. Estas {m['n']} obras no se incluyen en el
   informe de ningún distrito; se listan acá para que no se pierdan ni se cuenten dos veces.</p>
   {tabla(["Expte", "Código", "Carga", "Descripción", "Monto oficial", "Motivo"],
          filas, "t-datos", {4: "num"})}
@@ -832,7 +832,7 @@ def main(argv=None) -> int:
             with open(base + ".docx", "wb") as fh:
                 fh.write(buf.getvalue())
             salida.append(base + ".docx")
-        print(f"  {d}: {len(sub)} sub-obras")
+        print(f"  {d}: {len(sub)} obras")
 
     # Bloque de devueltos sin distrito (si hay).
     dev = filtrar(rows, SIN_DISTRITO)
@@ -848,7 +848,7 @@ def main(argv=None) -> int:
             with open(base + ".docx", "wb") as fh:
                 fh.write(buf.getvalue())
             salida.append(base + ".docx")
-        print(f"  {SIN_DISTRITO}: {len(dev)} sub-obras")
+        print(f"  {SIN_DISTRITO}: {len(dev)} obras")
         for r in dev:
             if r.get("estado") != "DEVUELTO":
                 print(f"    ! {r['expte']} {r['codigo']} figura {r['estado']} "

@@ -4,7 +4,7 @@
    Réplica en JavaScript de extractor/parse_pdf.py.
 
    El PDF es una tabla ancha donde una CELDA COMBINADA (N° de Expte, Concurso,
-   RQM, OC, Fecha de carga) abarca varias sub-obras. Por eso cada fila se ancla
+   RQM, OC, Fecha de carga) abarca varias obras. Por eso cada fila se ancla
    en la columna "Código" (25P16M04 / MMTO / …) y las celdas combinadas se
    propagan hacia las filas del grupo.
 
@@ -429,7 +429,7 @@ export async function parsePdf(data, pdfjsLib, onProgress, nombreArchivo = "") {
     archivo: nombreArchivo,
     paginas: pages,
     filas_pdf: rows.length,
-    cantidad_subobras: obras.length,
+    cantidad_obras: obras.length,
     cantidad_expedientes: new Set(obras.map((o) => o.expte).filter(Boolean)).size,
   };
   return { obras, meta };

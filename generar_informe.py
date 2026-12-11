@@ -903,7 +903,7 @@ def build_html(rows: list[dict], meta: dict, titulo: str) -> str:
 
     # ---------------- KPIs ----------------
     kpis = "".join([
-        kpi("Obras / sub-obras", f"{m['n']}",
+        kpi("Obras", f"{m['n']}",
             f"{m['n_expedientes']} expedientes · {m['n_localidades']} distritos", "#0d6efd"),
         kpi("Monto oficial", f"$ {mm(m['tot_of'])}",
             f"{money(m['tot_of'])} licitados", "#6f42c1"),
@@ -922,7 +922,7 @@ def build_html(rows: list[dict], meta: dict, titulo: str) -> str:
     dist = sorted(m["por_distrito"].items(), key=lambda kv: -kv[1]["n"])
     items_dist = [(k, v["n"], DISTRITO_COLOR.get(k, PALETTE[i % len(PALETTE)]))
                   for i, (k, v) in enumerate(dist)]
-    donut_dist = svg_dona_referencias(items_dist, centro=str(m["n"]), sub="sub-obras",
+    donut_dist = svg_dona_referencias(items_dist, centro=str(m["n"]), sub="obras",
                                       alto=320, ancho=760)
     ley_dist = ""
 
@@ -1170,12 +1170,12 @@ def build_html(rows: list[dict], meta: dict, titulo: str) -> str:
     <ul class="notas">
       <li><strong>Fuente:</strong> {esc(meta.get('archivo', 'listado de obras'))}
           ({meta.get('paginas', '?')} páginas) · extracción automática por coordenadas.</li>
-      <li><strong>Unidad de análisis:</strong> sub-obra (una fila del listado). Un expediente
-          puede contener varias sub-obras ({m['n_expedientes']} expedientes → {m['n']} sub-obras).</li>
+      <li><strong>Unidad de análisis:</strong> obra (una fila del listado). Un expediente
+          puede contener varias obras ({m['n_expedientes']} expedientes → {m['n']} obras).</li>
       <li><strong>Monto oficial / adjudicado:</strong> suma de los importes declarados.
           El <em>ahorro</em> es <code>monto oficial − monto adjudicado</code>; un valor
           negativo indica adjudicación por encima del presupuesto oficial.</li>
-      <li><strong>Cobertura de la comparación:</strong> {m['n_con_adj']} de {m['n']} sub-obras
+      <li><strong>Cobertura de la comparación:</strong> {m['n_con_adj']} de {m['n']} obras
           tienen ambos montos; {m['n'] - m['n_con_adj']} no tienen adjudicación
           (devueltas / sin adjudicar) y por eso quedan fuera de los porcentajes de ahorro.</li>
       <li><strong>Distrito:</strong> corresponde a la columna «Distrito» del listado.
@@ -1248,7 +1248,7 @@ def build_html(rows: list[dict], meta: dict, titulo: str) -> str:
   <div class="hero-in">
     <h1>{esc(titulo)}</h1>
     <p>Informe ejecutivo de obras · distribución por distrito, estados, montos oficiales y adjudicados</p>
-    <span class="badge">Generado el {now.strftime('%d/%m/%Y %H:%M')} · {m['n']} sub-obras · {m['n_expedientes']} expedientes</span>
+    <span class="badge">Generado el {now.strftime('%d/%m/%Y %H:%M')} · {m['n']} obras · {m['n_expedientes']} expedientes</span>
   </div>
 </header>
 
@@ -1259,7 +1259,7 @@ def build_html(rows: list[dict], meta: dict, titulo: str) -> str:
   <div class="grid g2">
     {card("% de obras por distrito",
           f'<div class="dona-ancha">{donut_dist}</div>',
-          "Participación de cada distrito sobre el total de sub-obras del listado.")}
+          "Participación de cada distrito sobre el total de obras del listado.")}
     {card("Monto oficial por distrito",
           svg_barras([(k, v["of"], DISTRITO_COLOR.get(k, PALETTE[i % len(PALETTE)]),
                        money(v["of"]))
@@ -1275,7 +1275,7 @@ def build_html(rows: list[dict], meta: dict, titulo: str) -> str:
   <div class="grid g2">
     {card("% de obras por estado",
           f'<div class="grid g-donut">{donut_est}{ley_est}</div>',
-          "Situación actual de cada sub-obra según la columna «Estado».")}
+          "Situación actual de cada obra según la columna «Estado».")}
     {card("Avance de gestión",
           f'<div class="grid g2" style="gap:12px">'
           f'{kpi("Finalizadas", f"{m['n_finalizadas']}", pct(share(m['n_finalizadas'], m['n'])) + " del total", "#198754")}'
@@ -1291,7 +1291,7 @@ def build_html(rows: list[dict], meta: dict, titulo: str) -> str:
           "Observaciones registradas en las obras devueltas.")}
   </div>
   {card("Matriz distrito × estado", heat,
-        "Cantidad de sub-obras en cada combinación. El color indica concentración.")}
+        "Cantidad de obras en cada combinación. El color indica concentración.")}
 
   <h2 class="sec">3 · Monto oficial vs. monto adjudicado</h2>
   {card("Ahorro medio por distrito",
