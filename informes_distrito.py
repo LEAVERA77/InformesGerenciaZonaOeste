@@ -422,10 +422,11 @@ def portada_distrito(doc, m: dict, anio: str, meta: dict, distrito: str) -> None
     doc.add_paragraph()
     # Portada: dona de categorías con el valor dentro de cada porción y la
     # leyenda al costado (la misma pieza que usa la Figura 1), a todo el ancho.
-    D.imagen(doc, D.graf_dona(
+    D.imagen(doc, D.graf_dona_referencias(
         [(G.cat_label(k), v["n"], G.CATEGORIA_COLOR.get(k, "#ADB5BD")) for k, v in cats],
-        centro=str(m["n"]), sub="sub-obras", ancho=7.6, alto=3.2), 16.6)
-    D.nota(doc, "Figura 0. Composición de las sub-obras del distrito por categoría.")
+        centro=str(m["n"]), sub="sub-obras", ancho=6.9, alto=2.9), 17.0)
+    D.nota(doc, "Figura 0. Composición de las sub-obras del distrito por categoría: "
+                "cantidad de obras y porcentaje dentro de cada porción de la dona.")
 
     fichas = [
         ("OBRAS / SUB-OBRAS", f"{m['n']}", f"{m['n_expedientes']} expedientes"),
@@ -572,14 +573,16 @@ def construir_docx(rows: list[dict], meta: dict, distrito: str,
     r.font.size = Pt(9.5)
     r.font.name = D.FUENTE
     D.imagen(doc, D.graf_dona_referencias(
-        [(k, v["n"], G.CATEGORIA_COLOR.get(k, "#ADB5BD")) for k, v in cats],
-        centro=str(m["n"]), sub="sub-obras", ancho=8.2, alto=3.0), 17.0)
-    D.nota(doc, "Figura 1. Composición de las obras del distrito por categoría.")
+        [(G.cat_label(k), v["n"], G.CATEGORIA_COLOR.get(k, "#ADB5BD")) for k, v in cats],
+        centro=str(m["n"]), sub="sub-obras", ancho=6.7, alto=2.9), 17.0)
+    D.nota(doc, "Figura 1. Composición de las obras del distrito por categoría: cada "
+                "referencia indica la categoría, la cantidad de sub-obras y su porcentaje.")
     D.imagen(doc, D.graf_barras_h(
         [(G.cat_label(k), v["of"], G.CATEGORIA_COLOR.get(k, "#6F42C1"), "$ " + mm(v["of"]))
-         for k, v in sorted(cats, key=lambda kv: -kv[1]["of"])], "", 17.0,
-        alto=1.3 * len(cats) + 1.2), 17.0)
-    D.nota(doc, "Figura 2. Monto oficial por categoría de obra.")
+         for k, v in sorted(cats, key=lambda kv: -kv[1]["of"])], "", 6.7,
+        alto=0.52 * len(cats) + 0.9), 17.0)
+    D.nota(doc, "Figura 2. Monto oficial (importe licitado) por categoría de obra; "
+                "la barra de cada categoría está rotulada con el importe en millones.")
 
     filas_cat = [[
         G.cat_label(k), str(v["n"]), pct(share(v["n"], m["n"])), money(v["of"]),
@@ -595,12 +598,14 @@ def construir_docx(rows: list[dict], meta: dict, distrito: str,
     # --- 3 · Estados ---
     D.titulo_seccion(doc, "3", "Estado de las obras")
     est = sorted(m["por_estado"].items(), key=lambda kv: -kv[1]["n"])
-    D.imagen(doc, D.graf_dona(
+    D.imagen(doc, D.graf_dona_referencias(
         [(G.ETIQUETA_ESTADO.get(k, k), v["n"],
           G.COLOR_ESTADO.get(k, G.PALETTE[i % len(G.PALETTE)]))
          for i, (k, v) in enumerate(est)],
-        pct(share(m["n_finalizadas"], m["n"]), 0), "finalizadas", ancho=10.0), 16.0)
-    D.nota(doc, "Figura 3. Distribución de las sub-obras según el estado informado.")
+        centro=pct(share(m["n_finalizadas"], m["n"]), 0), sub="finalizadas",
+        ancho=6.9, alto=2.6), 16.5)
+    D.nota(doc, "Figura 3. Distribución de las sub-obras según el estado informado: "
+                "cantidad y porcentaje dentro de cada porción, con la referencia al costado.")
     filas = [[G.ETIQUETA_ESTADO.get(k, k), str(v["n"]), pct(share(v["n"], m["n"])),
               money(v["of"]), money(v["adj"]) if v["adj"] else "—",
               money(v["of"] - v["adj"]) if v["adj"] else "—"] for k, v in est]
@@ -638,8 +643,9 @@ def construir_docx(rows: list[dict], meta: dict, distrito: str,
     r.font.name = D.FUENTE
     D.imagen(doc, D.graf_barras_v(
         [(t["etiqueta"], t["n"], t["color"]) for t in m["tramos_ahorro"]],
-        ancho=6.6, alto=2.5, tam=8), 15.5)
-    D.nota(doc, "Figura 4. Cantidad de obras según el porcentaje de ahorro sobre el oficial.")
+        ancho=6.7, alto=2.5, tam=10), 17.0)
+    D.nota(doc, "Figura 4. Cantidad de obras según el porcentaje de ahorro sobre el "
+                "oficial (eje horizontal: tramo de ahorro; barra: cantidad de obras).")
 
     desvios = sorted([(r_, r_["ahorro_pct"]) for r_ in rows
                       if r_.get("ahorro_pct") is not None], key=lambda x: x[1])[:10]
@@ -658,9 +664,11 @@ def construir_docx(rows: list[dict], meta: dict, distrito: str,
     D.titulo_seccion(doc, "5", "Contratistas del distrito")
     por_monto = sorted(m["por_contratista"].items(), key=lambda kv: -kv[1]["adj"])[:10]
     D.imagen(doc, D.graf_barras_h(
-        [(k, v["adj"], G.PALETTE[i % len(G.PALETTE)], "$ " + mm(v["adj"]))
-         for i, (k, v) in enumerate(por_monto)], ""), 17.0)
-    D.nota(doc, f"Figura 5. {m['n_contratistas']} contratistas identificados en el distrito.")
+        [(G.corta(k, 26), v["adj"], G.PALETTE[i % len(G.PALETTE)], "$ " + mm(v["adj"]))
+         for i, (k, v) in enumerate(por_monto)], "", 6.7,
+        alto=max(2.9, 0.40 * len(por_monto) + 0.5)), 17.0)
+    D.nota(doc, f"Figura 5. Monto adjudicado por contratista (top 10 de "
+                f"{m['n_contratistas']} identificados); cada barra lleva el importe.")
     filas = []
     for k, v in por_monto:
         ah = statistics.mean(v["ahorros"]) if v["ahorros"] else None
@@ -677,8 +685,9 @@ def construir_docx(rows: list[dict], meta: dict, distrito: str,
         y, mo = k.split("-")
         items.append((f"{G.MESES[int(mo) - 1]}{y[2:]}", m["por_mes"][k]["n"], color))
     if items:
-        D.imagen(doc, D.graf_barras_v(items), 17.0)
-        D.nota(doc, "Figura 6. Sub-obras del distrito según la fecha de carga del expediente.")
+        D.imagen(doc, D.graf_barras_v(items, ancho=6.7, alto=2.6, tam=10), 17.0)
+        D.nota(doc, "Figura 6. Sub-obras del distrito según el mes de carga del "
+                    "expediente; cada barra lleva la cantidad.")
 
     # --- 7 · Obras más relevantes ---
     D.titulo_seccion(doc, "7", "Obras más relevantes por monto")

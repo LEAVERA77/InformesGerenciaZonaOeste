@@ -83,14 +83,14 @@ const grafBarrasH = (items, formador = null, anchoCm = ANCHO_V) => {
   const mayor = Math.max(...items.map((i) => Math.abs(i.value) || 0), 1);
   const px = Math.round(anchoCm / 2.54 * 96);
   // cada barra necesita altura: si no, en Word las etiquetas quedan chicas
-  const alto = Math.max(170, items.length * 52 + 70);
+  const alto = Math.max(190, items.length * 56 + 76);
   const dibujar = (chart) => {
     const ctx = chart.ctx;
     const escala = chart.scales.x;
     ctx.save();
     ctx.textBaseline = "middle";
     ctx.textAlign = "left";
-    ctx.font = "700 14px system-ui, sans-serif";
+    ctx.font = "700 15px system-ui, sans-serif";
     ctx.fillStyle = "#1c2333";
     const barras = chart.getDatasetMeta(0).data;
     items.forEach((item, k) => {
@@ -107,16 +107,15 @@ const grafBarrasH = (items, formador = null, anchoCm = ANCHO_V) => {
     },
     options: {
       indexAxis: "y",
-      layout: { padding: { right: 8 } },
+      layout: { padding: { right: 4 } },
       scales: {
         x: {
-          display: !!formador,
+          display: false,
           beginAtZero: true,
-          suggestedMax: conEtiquetas ? mayor * 1.35 : undefined,
-          ticks: { font: { size: 12 }, color: "#6B7280", maxTicksLimit: 5, callback: formador || undefined },
-          grid: { color: "#EEF1F6" },
+          suggestedMax: conEtiquetas ? mayor * 1.22 : mayor * 1.05,
+          grid: { display: false },
         },
-        y: { ticks: { font: { size: 13.5 }, color: "#374151" }, grid: { display: false } },
+        y: { ticks: { font: { size: 14, weight: "600" }, color: "#374151" }, grid: { display: false } },
       },
       plugins: { tooltip: { enabled: false } },
     },
@@ -505,26 +504,25 @@ const grafTramos = (tramos, anchoCm = ANCHO_V) => {
       datasets: [{ data: tramos.map((t) => t.n), backgroundColor: tramos.map((t) => t.color), borderRadius: 5 }],
     },
     options: {
-      layout: { padding: { top: 16 } },
+      layout: { padding: { top: 22 } },
       scales: {
-        x: { ticks: { font: { size: 9.5 }, color: "#374151" }, grid: { display: false } },
-        y: { beginAtZero: true, ticks: { precision: 0, font: { size: 9 }, color: "#6B7280" }, grid: { color: "#EEF1F6" } },
+        x: { ticks: { font: { size: 12, weight: "600" }, color: "#374151" }, grid: { display: false } },
+        y: { beginAtZero: true, ticks: { precision: 0, font: { size: 11 }, color: "#6B7280" }, grid: { color: "#EEF1F6" } },
       },
       plugins: { tooltip: { enabled: false } },
     },
-  }, px, Math.round(px * 0.40), (chart) => {
+  }, px, Math.round(px * 0.46), (chart) => {
     // Cantidad sobre cada barra (sin depender de plugins externos).
     const { ctx } = chart;
     const meta = chart.getDatasetMeta(0);
     ctx.save();
     ctx.textAlign = "center";
     ctx.textBaseline = "bottom";
-    ctx.font = "700 13px system-ui, sans-serif";
+    ctx.font = "700 16px system-ui, sans-serif";
     ctx.fillStyle = "#1c2333";
     meta.data.forEach((barra, i) => {
       const v = chart.data.datasets[0].data[i];
-      if (!v) return;
-      ctx.fillText(num(v), barra.x, barra.y - 8);
+      ctx.fillText(num(v), barra.x, barra.y - 9);
     });
     ctx.restore();
   });
@@ -539,12 +537,27 @@ const grafBarrasV = (items, anchoCm = ANCHO_V) => {
       datasets: [{ data: items.map((i) => i.value), backgroundColor: items.map((i) => i.color), borderRadius: 4 }],
     },
     options: {
+      layout: { padding: { top: 24 } },
       scales: {
-        x: { ticks: { font: { size: 10 }, color: "#374151" }, grid: { display: false } },
-        y: { beginAtZero: true, ticks: { precision: 0, font: { size: 10 } }, grid: { color: "#EEF1F6" } },
+        x: { ticks: { font: { size: 12.5, weight: "600" }, color: "#374151" }, grid: { display: false } },
+        y: { beginAtZero: true, ticks: { precision: 0, font: { size: 11 }, color: "#6B7280" }, grid: { color: "#EEF1F6" } },
       },
+      plugins: { tooltip: { enabled: false } },
     },
-  }, px, Math.round(px * 0.42));
+  }, px, Math.round(px * 0.50), (chart) => {
+    // cantidad sobre cada barra, bien legible
+    const { ctx } = chart;
+    ctx.save();
+    ctx.textAlign = "center";
+    ctx.textBaseline = "bottom";
+    ctx.font = "700 16px system-ui, sans-serif";
+    ctx.fillStyle = "#1c2333";
+    chart.getDatasetMeta(0).data.forEach((barra, i) => {
+      const v = chart.data.datasets[0].data[i];
+      if (v) ctx.fillText(num(v), barra.x, barra.y - 9);
+    });
+    ctx.restore();
+  });
 };
 
 const grafComparacion = (oficial, adjudicado) => {
@@ -941,7 +954,8 @@ export async function buildDocx(rows, meta, opciones = {}) {
       catsDist.map((c) => ({ label: CAT_LABEL[c] || c, value: m.porCategoria[c].of,
         color: CATEGORIA_COLOR[c] || "#94a3b8", texto: "$ " + mm(m.porCategoria[c].of) })),
       (v) => "$ " + mm(v)), 16.5, Math.max(3.2, 1.05 * catsDist.length + 1.2)));
-    cuerpo.push(notaFigura("Figura 1. Importe licitado acumulado en cada categoría del distrito."));
+    cuerpo.push(notaFigura("Figura 1. Importe licitado acumulado en cada categoría del distrito; "
+      + "cada barra lleva el importe en millones."));
   } else {
     cuerpo.push(imagen(await graficoDonaReferencias(
       dist.map(([k, v]) => ({ label: distritoLabel(k), value: v.n, color: colorDistrito(k) })), m.n), 16.0, 8.6));
@@ -965,7 +979,8 @@ export async function buildDocx(rows, meta, opciones = {}) {
   cuerpo.push(imagen(grafDona(est.map(([k, v], i) => ({
     label: ETIQUETA_ESTADO[k] || k, value: v.n, color: COLOR_ESTADO[k] || PALETA[i % PALETA.length],
   })), { anchoCm: 13.0, aspecto: 0.62 }), 12.4, 7.7));
-  cuerpo.push(notaFigura("Figura 3. Distribución de las sub-obras según el estado informado."));
+  cuerpo.push(notaFigura("Figura 3. Distribución de las sub-obras según el estado informado: "
+    + "cantidad y porcentaje dentro de cada porción, con la referencia al costado."));
   cuerpo.push(tabla(["Estado", "Obras", "% obras", "Monto oficial", "Monto adjudicado", "Ahorro"],
     est.map(([k, v]) => [ETIQUETA_ESTADO[k] || k, num(v.n), pct(v.n / m.n * 100), money(v.of),
       v.adj ? money(v.adj) : "—", v.adj ? money(v.of - v.adj) : "—"]),
@@ -1027,8 +1042,9 @@ export async function buildDocx(rows, meta, opciones = {}) {
     `${m.nSobre} por encima y ${m.nIgual} sin diferencia. El siguiente gráfico agrupa las obras según el ` +
     `porcentaje de ahorro obtenido, para ver de un vistazo cuántas lograron cada nivel de mejora.`,
     { size: 10, after: 100 }));
-  cuerpo.push(imagen(grafTramos(m.tramosAhorro), 16, 6.4));
-  cuerpo.push(notaFigura("Figura 5. Cantidad de obras según el porcentaje de ahorro sobre el monto oficial."));
+  cuerpo.push(imagen(grafTramos(m.tramosAhorro, 16.8), 16.8, 7.6));
+  cuerpo.push(notaFigura("Figura 5. Cantidad de obras según el porcentaje de ahorro sobre el "
+    + "monto oficial (eje horizontal: tramo de ahorro; barra: cantidad de obras)."));
 
   // Ranking de empresas con mejor ahorro
   cuerpo.push(subtitulo("Ranking de empresas con mejor ahorro"));
@@ -1047,7 +1063,7 @@ export async function buildDocx(rows, meta, opciones = {}) {
     cuerpo.push(imagen(grafBarrasH(m.rankingAhorro.slice(0, 10).map((r, i) => ({
       label: `${r.contratista}`, value: Math.abs(r.ahorro), color: PALETA[i % PALETA.length],
       texto: pct(r.ahorro),
-    })), (v) => pct(v, 0)), 16, Math.max(2.6, 0.62 * Math.min(10, m.rankingAhorro.length) + 0.9)));
+    })), (v) => pct(v, 0)), 16.8, Math.max(5.2, 1.05 * Math.min(10, m.rankingAhorro.length) + 1.2)));
     cuerpo.push(notaFigura("Figura 5b. Ahorro promedio por empresa respecto del precio oficial."));
   } else {
     cuerpo.push(parrafo("No hay empresas con suficientes obras comparables para armar el ranking.",
@@ -1057,9 +1073,10 @@ export async function buildDocx(rows, meta, opciones = {}) {
   // 5 · Contratistas
   cuerpo.push(seccion("5", "Contratistas"));
   const porMonto = Object.entries(m.porContratista).sort((a, b) => b[1].adj - a[1].adj).slice(0, 10);
-  cuerpo.push(imagen(grafBarrasH(porMonto.map(([k, v], i) => ({ label: k, value: v.adj, color: PALETA[i % PALETA.length], texto: "$ " + mm(v.adj) })), (v) => "$ " + mm(v)),
-    16, Math.max(2.6, 0.62 * porMonto.length + 0.9)));
-  cuerpo.push(notaFigura(`Figura 6. ${m.nContratistas} contratistas identificados en el listado.`));
+  cuerpo.push(imagen(grafBarrasH(porMonto.map(([k, v], i) => ({ label: corta(k, 26), value: v.adj, color: PALETA[i % PALETA.length], texto: "$ " + mm(v.adj) })), (v) => "$ " + mm(v)),
+    16.8, Math.max(5.2, 1.05 * porMonto.length + 1.2)));
+  cuerpo.push(notaFigura(`Figura 6. Monto adjudicado por contratista (top 10 de `
+    + `${m.nContratistas} identificados); cada barra lleva el importe en millones.`));
   cuerpo.push(tabla(["Contratista", "Obras", "Monto adjudicado", "% del total", "Ahorro medio"],
     porMonto.map(([k, v]) => [corta(k, 30), num(v.n), money(v.adj), pct(v.adj / m.totAdj * 100), pct(media(v.ahorros))]),
     [6.4, 1.6, 3.5, 2.3, 2.2], ["l", "r", "r", "r", "r"], 8.5, 32));
@@ -1071,8 +1088,9 @@ export async function buildDocx(rows, meta, opciones = {}) {
   cuerpo.push(imagen(grafBarrasV(meses.map((k) => {
     const [y, mo] = k.split("-");
     return { label: `${MESES[+mo - 1]}${y.slice(2)}`, value: m.porMes[k].n, color: "#0D6EFD" };
-  })), 16.8, 7.0));
-  cuerpo.push(notaFigura("Figura 7. Cantidad de sub-obras según la fecha de carga del expediente."));
+  })), 16.8, 8.0));
+  cuerpo.push(notaFigura("Figura 7. Cantidad de sub-obras según el mes de carga del expediente; "
+    + "cada barra lleva la cantidad."));
 
   // Categorías de obra: inversión (obra nueva que se activa) y mantenimiento
   // (refuerzo o remodelación de lo existente, podas y limpiezas de traza),
@@ -1090,14 +1108,16 @@ export async function buildDocx(rows, meta, opciones = {}) {
   cuerpo.push(imagen(donaLienzo(
     cats.map(([k, v]) => ({ label: CAT_LABEL[k] || k, value: v.n, color: CATEGORIA_COLOR[k] || "#ADB5BD" })),
     { anchoCm: 16.8, altoCm: 9.4, centro: String(m.n) }), 16.8, 9.4));
-  cuerpo.push(notaFigura("Figura 8. Composición de las obras por categoría."));
+  cuerpo.push(notaFigura("Figura 8. Composición de las obras por categoría: cantidad y porcentaje "
+    + "dentro de cada porción, con la referencia al costado."));
   const catsMonto = [...cats].sort((a, b) => b[1].of - a[1].of);
   cuerpo.push(imagen(barrasLienzo(catsMonto.map(([k, v]) => ({
     label: CAT_LABEL[k] || k, value: v.of, color: CATEGORIA_COLOR[k] || "#6F42C1",
     texto: "$ " + mm(v.of),
   })), { anchoCm: 16.8, altoItem: 52 }), 16.8,
     Math.round(catsMonto.length * 52 / 96 * 2.54 * 10) / 10));
-  cuerpo.push(notaFigura("Figura 8b. Monto oficial por categoría de obra."));
+  cuerpo.push(notaFigura("Figura 8b. Monto oficial por categoría de obra; cada barra lleva el "
+    + "importe en millones."));
 
   // Inversión vs. mandatorias y Secretaría de Energía
   const grupos = GRUPOS.filter((g) => m.porGrupo && m.porGrupo[g]).map((g) => [g, m.porGrupo[g]]);

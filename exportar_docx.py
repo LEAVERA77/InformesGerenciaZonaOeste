@@ -87,7 +87,7 @@ def mmatplotlib_setup() -> None:
     os.environ.setdefault("MPLCONFIGDIR", "/tmp/mplcache")
     plt.rcParams.update({
         "font.family": "DejaVu Sans",
-        "font.size": 10,
+        "font.size": 11,
         "axes.edgecolor": "#D6DEEA",
         "axes.labelcolor": "#4B5563",
         "text.color": "#1C2333",
@@ -149,10 +149,10 @@ def graf_dona(items: list[tuple[str, float, str]], centro: str = "", sub: str = 
                     va="center", fontsize=tam, fontweight="bold", color="white")
             ax.text(rx, ry - tam * 0.0105, etiqueta, ha="center",
                     va="center", fontsize=tam * 0.78, color="white")
-        else:
-            # porción muy fina: sólo el porcentaje, centrado en el arco
+        elif ancho_porcion * 26 >= 6.4:
+            # porción fina: sólo el porcentaje, si entra en el ancho del arco
             ax.text(rx, ry, etiqueta, ha="center", va="center",
-                    fontsize=6.6, fontweight="bold", color="white")
+                    fontsize=6.4, fontweight="bold", color="white")
 
     if centro:
         ax.text(0, 0.06, centro, ha="center", va="center", fontsize=17, fontweight="bold",
@@ -186,7 +186,7 @@ def graf_barras_h(items: list[tuple[str, float, str, str]], titulo: str = "",
     ax.barh(list(y), vals, color=cols, height=0.62, zorder=3)
     ax.invert_yaxis()
     ax.set_yticks(list(y))
-    ax.set_yticklabels(labels, fontsize=11)
+    ax.set_yticklabels(labels, fontsize=12.5)
     # sin eje: el gráfico no gasta alto en una escala que nadie usa
     ax.set_xticks([])
     ax.tick_params(axis="y", length=0)
@@ -194,9 +194,9 @@ def graf_barras_h(items: list[tuple[str, float, str, str]], titulo: str = "",
         ax.spines[sp].set_visible(False)
     vmax = max(vals) or 1
     for i, (v, t) in enumerate(zip(vals, textos)):
-        ax.text(v + vmax * 0.015, i, t, va="center", fontsize=10.5, fontweight="bold",
+        ax.text(v + vmax * 0.02, i, t, va="center", fontsize=12, fontweight="bold",
                 color="#1C2333")
-    ax.set_xlim(0, vmax * 1.34)
+    ax.set_xlim(0, vmax * 1.42)
     if titulo:
         ax.set_title(titulo, loc="left", fontsize=10, fontweight="bold", color="#1C2333")
     return _guardar(fig)
@@ -204,7 +204,7 @@ def graf_barras_h(items: list[tuple[str, float, str, str]], titulo: str = "",
 
 def graf_barras_v(items: list[tuple[str, float, str]], titulo: str = "",
                   ancho: float = 7.2, sufijo: str = "",
-                  alto: float = 2.9, tam: float = 9) -> io.BytesIO:
+                  alto: float = 2.9, tam: float = 10.5) -> io.BytesIO:
     if not items:
         return _vacio()
     fig, ax = plt.subplots(figsize=(ancho, alto))
@@ -212,10 +212,13 @@ def graf_barras_v(items: list[tuple[str, float, str]], titulo: str = "",
     vals = [v for _, v, _ in items]
     cols = [c for _, _, c in items]
     ax.bar(labels, vals, color=cols, width=0.62, zorder=3)
-    ax.set_ylim(0, max(vals) * 1.22 if max(vals) else 1)
+    ax.set_ylim(0, max(vals) * 1.26 if max(vals) else 1)
     ax.tick_params(axis="x", labelsize=tam)
+    # con muchas etiquetas (o textos largos) se inclinan para que no se pisen
     if len(labels) > 8:
         plt.setp(ax.get_xticklabels(), rotation=35, ha="right")
+    elif len(labels) > 3 and max(len(str(l)) for l in labels) > 6:
+        plt.setp(ax.get_xticklabels(), rotation=22, ha="right", rotation_mode="anchor")
     ax.yaxis.grid(True, color="#EEF1F6", zorder=0)
     ax.set_axisbelow(True)
     for sp in ("top", "right", "left"):
@@ -226,7 +229,7 @@ def graf_barras_v(items: list[tuple[str, float, str]], titulo: str = "",
     ax.tick_params(axis="y", labelsize=tam)
     for i, v in enumerate(vals):
         ax.text(i, v, f"{v:,.0f}".replace(",", ".") + sufijo, ha="center",
-                va="bottom", fontsize=tam, color="#4B5563")
+                va="bottom", fontsize=tam + 0.5, fontweight="bold", color="#1C2333")
     if titulo:
         ax.set_title(titulo, loc="left", fontsize=10, fontweight="bold", color="#1C2333")
     return _guardar(fig)
@@ -642,6 +645,8 @@ def portada(doc, m: dict, anio: str, meta: dict) -> None:
 
     doc.add_paragraph()
     imagen(doc, _portada_grafico(m), 16.5)
+    nota(doc, "Composición de las sub-obras por distrito: cantidad y porcentaje de cada "
+              "porción, con la referencia al costado.")
     doc.add_paragraph()
 
     # --- fichas de indicadores (3 x 2) ---
@@ -722,9 +727,9 @@ def graf_dona_referencias(items: list[tuple[str, float, str]], centro: str = "",
     wedges, _ = ax.pie(vals, colors=cols, startangle=90, counterclock=False,
                        radius=1.0, wedgeprops=dict(width=0.46, edgecolor="white",
                                                    linewidth=2.0))
-    ax.text(0, 0.07, f"{total:,.0f}".replace(",", "."), ha="center", va="center",
-            fontsize=13, fontweight="bold", color="#1C2333")
-    ax.text(0, -0.17, sub, ha="center", va="center", fontsize=7, color="#6B7280")
+    ax.text(0, 0.07, (centro or f"{total:,.0f}").replace(",", "."), ha="center",
+            va="center", fontsize=13, fontweight="bold", color="#1C2333")
+    ax.text(0, -0.17, sub, ha="center", va="center", fontsize=7.5, color="#6B7280")
 
     import math
     izq, der = [], []
@@ -751,7 +756,7 @@ def graf_dona_referencias(items: list[tuple[str, float, str]], centro: str = "",
             ax.plot([x_txt - 0.10 * signo], [y], "o", ms=3.0, color=c, zorder=2)
             texto = f"{lab} · {v:,.0f} ({v / total * 100:.1f} %)"
             texto = texto.replace(",", "X").replace(".", ",").replace("X", ".")
-            ax.text(x_txt, y, texto, ha=ha, va="center", fontsize=7.6,
+            ax.text(x_txt, y, texto, ha=ha, va="center", fontsize=8.2,
                     color="#334155", fontweight="bold")
     ax.set_xlim(-3.05, 3.05)
     ax.set_ylim(-1.12, 1.12)
@@ -850,7 +855,8 @@ def construir(rows: list[dict], meta: dict, anio: str | None = None,
     # ------------------------------------------------------------------
     titulo_seccion(doc, "2", "Obras por distrito")
     items = [(k, v["n"], _color_distrito(k, i)) for i, (k, v) in enumerate(dist)]
-    imagen(doc, graf_dona_referencias(items, sub="obras"), 16.5)
+    imagen(doc, graf_dona_referencias(items, centro=str(m["n"]), sub="obras",
+                                      ancho=7.0, alto=2.5), 16.5)
     nota(doc, "Figura 1. Participación de cada distrito sobre el total de sub-obras.")
 
     subtitulo(doc, "Detalle por distrito")
@@ -876,7 +882,7 @@ def construir(rows: list[dict], meta: dict, anio: str | None = None,
         [(k, v["of"], _color_distrito(k, i), "$ " + mm(v["of"]))
          for i, (k, v) in enumerate(sorted(m["por_distrito"].items(),
                                            key=lambda kv: -kv[1]["of"]))],
-        ""), 17.0)
+        "", 6.7, alto=0.62 * len(m["por_distrito"]) + 1.0), 17.0)
     nota(doc, "Figura 2. Importe licitado acumulado en cada distrito.")
 
     # ------------------------------------------------------------------
@@ -887,8 +893,9 @@ def construir(rows: list[dict], meta: dict, anio: str | None = None,
     items = [(ETIQUETA_ESTADO.get(k, k), v["n"], COLOR_ESTADO.get(k, PALETA[i % len(PALETA)]))
              for i, (k, v) in enumerate(est)]
     imagen(doc, graf_dona(items, pct(m["n_finalizadas"] / m["n"] * 100 if m["n"] else 0, 0),
-                          "finalizadas", ancho=8.0), 12.5)
-    nota(doc, "Figura 3. Distribución de las sub-obras según el estado informado.")
+                          "finalizadas", ancho=6.7, alto=2.6), 15.5)
+    nota(doc, "Figura 3. Distribución de las sub-obras según el estado informado: "
+              "cantidad y porcentaje dentro de cada porción, con la referencia al costado.")
 
     filas = [[ETIQUETA_ESTADO.get(k, k), str(v["n"]),
               pct(v["n"] / m["n"] * 100 if m["n"] else 0), money(v["of"]),
@@ -946,8 +953,9 @@ def construir(rows: list[dict], meta: dict, anio: str | None = None,
          for k, v in sorted(m["por_distrito"].items(),
                             key=lambda kv: -(statistics.mean(kv[1]["ahorros"])
                                              if kv[1]["ahorros"] else 0))],
-        ""), 17.0)
-    nota(doc, "Figura 4. Promedio de (oficial − adjudicado) / oficial por distrito.")
+        "", 6.7, alto=0.62 * len(m["por_distrito"]) + 1.0), 17.0)
+    nota(doc, "Figura 4. Promedio de (oficial − adjudicado) / oficial por distrito; "
+              "cada barra lleva el porcentaje.")
 
     # Cómo se reparte el ahorro (reemplaza al gráfico de dispersión)
     subtitulo(doc, "Cómo se reparte el ahorro entre las obras")
@@ -959,8 +967,10 @@ def construir(rows: list[dict], meta: dict, anio: str | None = None,
     r.font.size = Pt(9.5)
     r.font.name = FUENTE
     imagen(doc, graf_barras_v(
-        [(t["etiqueta"], t["n"], t["color"]) for t in m["tramos_ahorro"]]), 16.0)
-    nota(doc, "Figura 5. Cantidad de obras según el porcentaje de ahorro sobre el monto oficial.")
+        [(t["etiqueta"], t["n"], t["color"]) for t in m["tramos_ahorro"]],
+        ancho=6.7, alto=2.6, tam=10), 16.5)
+    nota(doc, "Figura 5. Cantidad de obras según el porcentaje de ahorro sobre el monto "
+              "oficial (eje horizontal: tramo de ahorro; barra: cantidad de obras).")
 
     # Ranking de empresas con mejor ahorro
     subtitulo(doc, "Ranking de empresas con mejor ahorro")
@@ -985,8 +995,10 @@ def construir(rows: list[dict], meta: dict, anio: str | None = None,
                   "de la empresa.")
         imagen(doc, graf_barras_h(
             [(r_["contratista"], abs(r_["ahorro"]), PALETA[i % len(PALETA)], pct(r_["ahorro"]))
-             for i, r_ in enumerate(ranking[:10])], "", ancho=7.0), 16.0)
-        nota(doc, "Figura 5b. Ahorro promedio por empresa respecto del precio oficial.")
+             for i, r_ in enumerate(ranking[:10])], "", 6.7,
+            alto=0.5 * len(ranking[:10]) + 0.8), 16.5)
+        nota(doc, "Figura 5b. Ahorro promedio por empresa respecto del precio oficial; "
+                  "cada barra lleva el porcentaje.")
     else:
         p = doc.add_paragraph()
         r = p.add_run("No hay empresas con suficientes obras comparables para armar el ranking.")
@@ -1012,10 +1024,11 @@ def construir(rows: list[dict], meta: dict, anio: str | None = None,
     titulo_seccion(doc, "5", "Contratistas")
     por_monto = sorted(m["por_contratista"].items(), key=lambda kv: -kv[1]["adj"])[:10]
     imagen(doc, graf_barras_h(
-        [(k, v["adj"], PALETA[i % len(PALETA)], "$ " + mm(v["adj"]))
+        [(G.corta(k, 26), v["adj"], PALETA[i % len(PALETA)], "$ " + mm(v["adj"]))
          for i, (k, v) in enumerate(por_monto)],
-        ""), 17.0)
-    nota(doc, f"Figura 6. {m['n_contratistas']} contratistas identificados en el listado.")
+        "", 6.7, alto=0.5 * len(por_monto) + 0.8), 17.0)
+    nota(doc, f"Figura 6. Monto adjudicado por contratista (top 10 de "
+              f"{m['n_contratistas']} identificados); cada barra lleva el importe en millones.")
 
     filas = []
     for k, v in por_monto:
@@ -1038,8 +1051,8 @@ def construir(rows: list[dict], meta: dict, anio: str | None = None,
     for key in sorted(m["por_mes"]):
         y, mo = key.split("-")
         items.append((f"{MESES[int(mo) - 1]}{y[2:]}", m["por_mes"][key]["n"], "#0D6EFD"))
-    imagen(doc, graf_barras_v(items), 17.0)
-    nota(doc, "Figura 7. Cantidad de sub-obras según la fecha de carga del expediente.")
+    imagen(doc, graf_barras_v(items, ancho=6.7, alto=2.6, tam=10), 17.0)
+    nota(doc, "Figura 7. Cantidad de sub-obras según el mes de carga del expediente.")
 
     # Categorías de obra: inversión (limpieza de traza, podas, mantenimiento),
     # mandatorias y Secretaría de Energía.
@@ -1055,16 +1068,17 @@ def construir(rows: list[dict], meta: dict, anio: str | None = None,
         "no se mezcla con el mantenimiento y la Secretaría de Energía se informa aparte.")
     r.font.size = Pt(9.5)
     r.font.name = FUENTE
-    imagen(doc, graf_dona(
-        [(k, v["n"], CATEGORIA_COLOR.get(k, "#ADB5BD")) for k, v in cats],
-        str(sum(v["n"] for k, v in cats if k in CATEGORIAS_MANTENIMIENTO)),
-        "de mantenimiento", ancho=7.4), 11.5)
-    nota(doc, "Figura 8. Composición de las obras por categoría.")
+    imagen(doc, graf_dona_referencias(
+        [(cat_label(k), v["n"], CATEGORIA_COLOR.get(k, "#ADB5BD")) for k, v in cats],
+        centro=str(m["n"]), sub="obras", ancho=6.9, alto=2.9), 16.5)
+    nota(doc, "Figura 8. Composición de las obras por categoría: cantidad y porcentaje "
+              "dentro de cada porción, con la referencia al costado.")
 
     imagen(doc, graf_barras_h(
         [(cat_label(k), v["of"], CATEGORIA_COLOR.get(k, "#6F42C1"), money(v["of"]))
-         for k, v in cats], "", 17.0), 17.0)
-    nota(doc, "Figura 8b. Monto oficial por categoría de obra.")
+         for k, v in sorted(cats, key=lambda kv: -kv[1]["of"])], "", 6.7,
+        alto=0.5 * len(cats) + 0.8), 17.0)
+    nota(doc, "Figura 8b. Monto oficial por categoría de obra; cada barra lleva el importe.")
 
     subtitulo(doc, "Detalle por categoría")
     filas_cat = [[
@@ -1080,11 +1094,11 @@ def construir(rows: list[dict], meta: dict, anio: str | None = None,
 
     # Inversión vs. mandatorias y Secretaría (comparación directa)
     grupos = [(k, m["por_grupo"][k]) for k in GRUPOS if k in m["por_grupo"]]
-    imagen(doc, graf_dona(
+    imagen(doc, graf_dona_referencias(
         [(k, v["n"], GRUPO_COLOR.get(k, "#ADB5BD")) for k, v in grupos],
-        str(m["n"]), "obras", ancho=7.0), 11.0)
-    nota(doc, "Figura 8c. Mantenimiento, inversión, mandatorias y Secretaría de "
-              "Energía (grupos que no se mezclan).")
+        centro=str(m["n"]), sub="obras", ancho=6.9, alto=2.6), 16.5)
+    nota(doc, "Figura 8c. Mantenimiento, inversión, mandatorias y Secretaría de Energía "
+              "(grupos que no se mezclan): cantidad y porcentaje en cada referencia.")
     filas_gr = [[
         k, str(v["n"]), pct(share(v["n"], m["n"])), money(v["of"]),
         pct(share(v["of"], m["tot_of"])), money(v["adj"] or None),
@@ -1122,8 +1136,9 @@ def construir(rows: list[dict], meta: dict, anio: str | None = None,
                   ("61-90 d", sum(1 for d in m["plazos"] if 60 < d <= 90), "#FD7E14"),
                   ("91-180 d", sum(1 for d in m["plazos"] if 90 < d <= 180), "#6F42C1"),
                   ("> 180 d", sum(1 for d in m["plazos"] if d > 180), "#DC3545")]
-        imagen(doc, graf_barras_v(tramos), 16.0)
-        nota(doc, "Figura 9. Cantidad de obras por rango de duración (días corridos).")
+        imagen(doc, graf_barras_v(tramos, ancho=6.7, alto=2.5, tam=10), 16.5)
+        nota(doc, "Figura 9. Cantidad de obras por rango de duración en días corridos; "
+              "cada barra lleva la cantidad.")
 
     # ------------------------------------------------------------------
     # 7 · Obras más relevantes
