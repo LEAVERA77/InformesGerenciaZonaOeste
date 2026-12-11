@@ -133,21 +133,26 @@ def graf_dona(items: list[tuple[str, float, str]], centro: str = "", sub: str = 
         vals, colors=cols, startangle=90, counterclock=False,
         wedgeprops=dict(width=0.44, edgecolor="white", linewidth=1.4))
 
-    # Valor y porcentaje dentro de cada porción (afuera si la porción es chica).
+    # Valor y porcentaje siempre DENTRO del anillo; la fuente se achica en las
+    # porciones angostas para que no se salga. Las que no entran van a la leyenda.
     import math
     for i, w in enumerate(wedges):
         sh = vals[i] / total * 100
         ang = math.radians((w.theta1 + w.theta2) / 2)
-        if sh >= 8:
-            rx, ry = 0.78 * math.cos(ang), 0.78 * math.sin(ang)
-            ax.text(rx, ry + 0.055, f"{vals[i]:.0f}".replace(".", ","), ha="center",
-                    va="center", fontsize=10, fontweight="bold", color="white")
-            ax.text(rx, ry - 0.075, f"{sh:.1f} %".replace(".", ","), ha="center",
-                    va="center", fontsize=7.5, color="white")
+        rx, ry = 0.78 * math.cos(ang), 0.78 * math.sin(ang)
+        # ancho del arco disponible a esa altura del anillo (en unidades del eje)
+        ancho_porcion = abs(w.theta2 - w.theta1) * 0.78
+        tam = max(6.0, min(11.0, ancho_porcion * 26))
+        etiqueta = f"{sh:.1f} %".replace(".", ",")
+        if tam >= 7.2:
+            ax.text(rx, ry + tam * 0.0075, f"{vals[i]:.0f}".replace(".", ","), ha="center",
+                    va="center", fontsize=tam, fontweight="bold", color="white")
+            ax.text(rx, ry - tam * 0.0105, etiqueta, ha="center",
+                    va="center", fontsize=tam * 0.78, color="white")
         else:
-            rx, ry = 1.16 * math.cos(ang), 1.16 * math.sin(ang)
-            ax.text(rx, ry, f"{vals[i]:.0f} · {sh:.1f} %".replace(".", ","), ha="center",
-                    va="center", fontsize=7.5, color="#475569")
+            # porción muy fina: sólo el porcentaje, centrado en el arco
+            ax.text(rx, ry, etiqueta, ha="center", va="center",
+                    fontsize=6.6, fontweight="bold", color="white")
 
     if centro:
         ax.text(0, 0.06, centro, ha="center", va="center", fontsize=17, fontweight="bold",
@@ -157,14 +162,15 @@ def graf_dona(items: list[tuple[str, float, str]], centro: str = "", sub: str = 
     if leyenda:
         ax.legend(wedges,
                   [f"{lab}  ·  {v:.0f}".replace(".", ",") for lab, v, _ in items],
-                  loc="center left", bbox_to_anchor=(1.0, 0.5), frameon=False, fontsize=9)
+                  loc="center left", bbox_to_anchor=(1.0, 0.5), frameon=False,
+                  fontsize=11, labelspacing=1.0, handlelength=1.1, handleheight=1.1)
     ax.set_aspect("equal")
     fig.tight_layout(pad=0.3)
     return _guardar(fig)
 
 
 def graf_barras_h(items: list[tuple[str, float, str, str]], titulo: str = "",
-                  ancho: float = 7.2) -> io.BytesIO:
+                  ancho: float = 7.2, alto: float | None = None) -> io.BytesIO:
     """items = [(etiqueta, valor, color, texto)]"""
     if not items:
         return _vacio()
@@ -172,20 +178,23 @@ def graf_barras_h(items: list[tuple[str, float, str, str]], titulo: str = "",
     vals = [v for _, v, _, _ in items]
     cols = [c for _, _, c, _ in items]
     textos = [t for _, _, _, t in items]
-    alto = max(2.0, 0.42 * len(items) + 0.9)
+    # alto explícito cuando la figura se inserta grande (una barra fina por
+    # categoría se ve aplastada); si no, escala con la cantidad de barras
+    alto = alto or max(2.4, 0.62 * len(items) + 1.1)
     fig, ax = plt.subplots(figsize=(ancho, alto))
     y = range(len(items))
     ax.barh(list(y), vals, color=cols, height=0.62, zorder=3)
     ax.invert_yaxis()
     ax.set_yticks(list(y))
-    ax.set_yticklabels(labels, fontsize=10)
+    ax.set_yticklabels(labels, fontsize=11)
+    # sin eje: el gráfico no gasta alto en una escala que nadie usa
     ax.set_xticks([])
     ax.tick_params(axis="y", length=0)
     for sp in ("top", "right", "bottom", "left"):
         ax.spines[sp].set_visible(False)
     vmax = max(vals) or 1
     for i, (v, t) in enumerate(zip(vals, textos)):
-        ax.text(v + vmax * 0.015, i, t, va="center", fontsize=9.5, fontweight="bold",
+        ax.text(v + vmax * 0.015, i, t, va="center", fontsize=10.5, fontweight="bold",
                 color="#1C2333")
     ax.set_xlim(0, vmax * 1.34)
     if titulo:

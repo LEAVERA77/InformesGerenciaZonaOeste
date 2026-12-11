@@ -136,11 +136,12 @@ def _segunda_parte(rows: list[dict], m: dict, color: str) -> str:
 
     # ---------------- 6 · Composición ----------------
     cats = [(k, m["por_categoria"][k]) for k in G.CATEGORIAS if k in m["por_categoria"]]
-    items_cat = [(k, v["n"], G.CATEGORIA_COLOR.get(k, "#adb5bd")) for k, v in cats]
-    donut_cat = G.svg_donut(items_cat, centro=str(m["n"]), sub="sub-obras",
-                            barras=True)
-    ley_cat = G.leyenda([(c, k, f"{v['n']} obras · $ {mm(v['of'])}")
-                         for (k, v), (_, _, c) in zip(cats, items_cat)])
+    items_cat = [(G.cat_label(k), v["n"], G.CATEGORIA_COLOR.get(k, "#adb5bd")) for k, v in cats]
+    donut_cat = G.svg_donut(
+        items_cat, centro=str(m["n"]), sub="sub-obras", barras=True,
+        refs=[f"{v['n']} obras · {pct(share(v['n'], m['n']), 1)} · $ {mm(v['of'])}"
+              for _, v in cats])
+    ley_cat = ""   # la lista de referencias ya trae obras, % y monto
     barras_cat = G.svg_barras(
         [(G.cat_label(k), v["of"], G.CATEGORIA_COLOR.get(k, "#6f42c1"), money(v["of"]))
          for k, v in sorted(cats, key=lambda kv: -kv[1]["of"])], ancho=560)
@@ -184,37 +185,11 @@ def _segunda_parte(rows: list[dict], m: dict, color: str) -> str:
                       _num(["Expte", "Carga", "Obra", "Oficial", "Adjudicado", "Ahorro",
                             "Estado"]))
 
-    # ---------------- 8 · Notas ----------------
-    notas = [
-        f"Alcance: {m['n']} sub-obras de {m['n_expedientes']} expedientes con "
-        f"«{esc(_d)}» en la columna «Distrito» del listado.",
-        "Una misma obra de concurso puede tener varias sub-obras (una fila cada una); "
-        "el conteo es por sub-obra, como en la planilla.",
-        "Monto oficial y adjudicado: suma de los importes declarados. El ahorro es "
-        "(oficial − adjudicado) / oficial y se calcula sólo sobre obras con adjudicación.",
-        "La inversión (obra nueva) no se suma con el mantenimiento (refuerzo, podas y "
-        "limpieza de traza): se informan por separado.",
-        "Las filas con la celda «Distrito» vacía son proyectos devueltos: no se asignan "
-        "a ningún distrito y se informan en el bloque «Devueltos sin distrito».",
-    ]
-    notas_html = "<ul class='lista-obs'>" + "".join(f"<li>{n}</li>" for n in notas) + "</ul>"
+    # Las notas metodológicas se omitieron a pedido (informe ejecutivo).
 
     return f"""
-  <h2 class="sec">5 · Estado de las obras</h2>
-  <div class="grid g2">
-    {card("% de obras por estado", f'<div class="grid g-donut">{donut_est}{ley_est}</div>',
-          "Situación de cada sub-obra del distrito según la columna «Estado».")}
-    {card("Avance de gestión", f'<div class="grid g2" style="gap:12px">{avance}</div>',
-          "Resumen de estados del distrito.")}
-  </div>
-  <div class="grid g2">
-    {card("Detalle por estado", tabla_est)}
-    {card("Motivos de devolución / cierre", obs_html,
-          "Observaciones registradas en las obras devueltas del distrito.")}
-  </div>
-
-  <h2 class="sec">6 · Composición de las obras</h2>
-  {card("Categoría de las obras", f'<div class="grid g-donut">{donut_cat}{ley_cat}</div>' +
+  <h2 class="sec">5 · Composición de las obras</h2>
+  {card("Categoría de las obras", f'<div class="g-donut-ancho">{donut_cat}</div>' +
         tabla_cat,
         "Mantenimiento (con podas y limpieza de traza), inversión, obras mandatorias y "
         "Secretaría de Energía, según el código y «Solicitado por» del listado.")}
@@ -228,12 +203,10 @@ def _segunda_parte(rows: list[dict], m: dict, color: str) -> str:
   {card("Detalle por grupo", tabla_gru,
         "Cantidad, participación, montos y ahorro medio de cada grupo.")}
 
-  <h2 class="sec">7 · Obras más relevantes por monto</h2>
+  <h2 class="sec">6 · Obras más relevantes por monto</h2>
   {card("Top 12 obras del distrito por monto oficial", tabla_top,
         "Ordenadas por importe oficial.")}
 
-  <h2 class="sec">8 · Notas metodológicas</h2>
-  {card("Cómo leer este informe", notas_html)}
 """
 
 
@@ -264,11 +237,12 @@ def build_html(rows: list[dict], meta: dict, distrito: str) -> str:
 
     # 1 · Categorías (lo primero que se quiere ver en un distrito)
     cats = [(k, m["por_categoria"][k]) for k in G.CATEGORIAS if k in m["por_categoria"]]
-    items_cat = [(k, v["n"], G.CATEGORIA_COLOR.get(k, "#adb5bd")) for k, v in cats]
-    donut_cat = G.svg_donut(items_cat, centro=str(m["n"]), sub="sub-obras",
-                                       barras=True)
-    ley_cat = G.leyenda([(c, k, f"{v['n']} obras · $ {mm(v['of'])}")
-                         for (k, v), (_, _, c) in zip(cats, items_cat)])
+    items_cat = [(G.cat_label(k), v["n"], G.CATEGORIA_COLOR.get(k, "#adb5bd")) for k, v in cats]
+    donut_cat = G.svg_donut(
+        items_cat, centro=str(m["n"]), sub="sub-obras", barras=True,
+        refs=[f"{v['n']} obras · {pct(share(v['n'], m['n']), 1)} · $ {mm(v['of'])}"
+              for _, v in cats])
+    ley_cat = ""   # la lista de referencias ya trae obras, % y monto
     filas_cat = [[
         f"<strong>{esc(G.cat_label(k))}</strong>", f'{v["n"]}', pct(share(v["n"], m["n"])),
         money(v["of"]), pct(share(v["of"], m["tot_of"])),
@@ -363,7 +337,7 @@ def build_html(rows: list[dict], meta: dict, distrito: str) -> str:
   <div class="kpis">{kpis}</div>
 
   <h2 class="sec">1 · Categoría de las obras</h2>
-  {card("Composición por categoría", f'<div class="grid g-donut">{donut_cat}{ley_cat}</div>{tabla_cat}',
+  {card("Composición por categoría", f'<div class="g-donut-ancho">{donut_cat}</div>{tabla_cat}',
         "El código manda: MMTO es mantenimiento (con podas y limpieza de traza cuando la "
         "descripción sólo habla de eso); un código de año pedido por la Distribución / "
         "ENERSA es inversión y mandatoria si lo pidió un cliente.")}
@@ -446,9 +420,11 @@ def portada_distrito(doc, m: dict, anio: str, meta: dict, distrito: str) -> None
     linea(f"Distrito {distrito} · categorías, estados y montos", 12,
           color=D.GRIS_TXT, antes=6)
     doc.add_paragraph()
-    D.imagen(doc, D.graf_dona_referencias(
-        [(k, v["n"], G.CATEGORIA_COLOR.get(k, "#ADB5BD")) for k, v in cats],
-        sub="sub-obras", ancho=6.0, alto=2.15), 15.5)
+    # Portada: dona de categorías con el valor dentro de cada porción y la
+    # leyenda al costado (la misma pieza que usa la Figura 1), a todo el ancho.
+    D.imagen(doc, D.graf_dona(
+        [(G.cat_label(k), v["n"], G.CATEGORIA_COLOR.get(k, "#ADB5BD")) for k, v in cats],
+        centro=str(m["n"]), sub="sub-obras", ancho=7.6, alto=3.2), 16.6)
     D.nota(doc, "Figura 0. Composición de las sub-obras del distrito por categoría.")
 
     fichas = [
@@ -597,12 +573,12 @@ def construir_docx(rows: list[dict], meta: dict, distrito: str,
     r.font.name = D.FUENTE
     D.imagen(doc, D.graf_dona_referencias(
         [(k, v["n"], G.CATEGORIA_COLOR.get(k, "#ADB5BD")) for k, v in cats],
-        centro=str(sum(v["n"] for k, v in cats if k in G.CATEGORIAS_MANTENIMIENTO)),
-        sub="de mantenimiento", ancho=6.5, alto=2.35), 16.0)
+        centro=str(m["n"]), sub="sub-obras", ancho=8.2, alto=3.0), 17.0)
     D.nota(doc, "Figura 1. Composición de las obras del distrito por categoría.")
     D.imagen(doc, D.graf_barras_h(
-        [(G.cat_label(k), v["of"], G.CATEGORIA_COLOR.get(k, "#6F42C1"), money(v["of"]))
-         for k, v in cats], "", 17.0), 17.0)
+        [(G.cat_label(k), v["of"], G.CATEGORIA_COLOR.get(k, "#6F42C1"), "$ " + mm(v["of"]))
+         for k, v in sorted(cats, key=lambda kv: -kv[1]["of"])], "", 17.0,
+        alto=1.3 * len(cats) + 1.2), 17.0)
     D.nota(doc, "Figura 2. Monto oficial por categoría de obra.")
 
     filas_cat = [[
@@ -623,7 +599,7 @@ def construir_docx(rows: list[dict], meta: dict, distrito: str,
         [(G.ETIQUETA_ESTADO.get(k, k), v["n"],
           G.COLOR_ESTADO.get(k, G.PALETTE[i % len(G.PALETTE)]))
          for i, (k, v) in enumerate(est)],
-        pct(share(m["n_finalizadas"], m["n"]), 0), "finalizadas", ancho=8.0), 12.5)
+        pct(share(m["n_finalizadas"], m["n"]), 0), "finalizadas", ancho=10.0), 16.0)
     D.nota(doc, "Figura 3. Distribución de las sub-obras según el estado informado.")
     filas = [[G.ETIQUETA_ESTADO.get(k, k), str(v["n"]), pct(share(v["n"], m["n"])),
               money(v["of"]), money(v["adj"]) if v["adj"] else "—",
@@ -720,33 +696,6 @@ def construir_docx(rows: list[dict], meta: dict, distrito: str,
                   anchos=[1.5, 2.0, 6.1, 2.6, 2.6, 1.3, 1.9],
                   alinear=("left", "left", "left", "right", "right", "right", "left"),
                   size=7.5, limite_texto=60)
-
-    # --- 8 · Notas ---
-    D.titulo_seccion(doc, "8", "Notas metodológicas")
-    notas = [
-        f"Fuente: {meta.get('archivo', 'listado de obras')} "
-        f"({meta.get('paginas', '?')} páginas). Extracción automática por coordenadas del PDF.",
-        f"Alcance: las {m['n']} sub-obras que tienen «{distrito}» en la columna «Distrito» "
-        f"del listado ({m['n_expedientes']} expedientes).",
-        "Las filas con la celda «Distrito» vacía son proyectos devueltos: no se asignan "
-        "a ningún distrito.",
-        "Unidad de análisis: sub-obra (una fila del listado). Un expediente puede contener "
-        "varias sub-obras.",
-        "Monto oficial y adjudicado: suma de los importes declarados. El ahorro se calcula "
-        "como oficial − adjudicado; un valor negativo indica adjudicación por encima del "
-        "presupuesto oficial.",
-        f"Cobertura de la comparación: {m['n_con_adj']} de {m['n']} sub-obras tienen ambos "
-        f"montos; las restantes no tienen adjudicación y quedan fuera de los porcentajes "
-        f"de ahorro.",
-        "Mantenimiento, inversión, obras mandatorias y Secretaría de Energía son grupos que "
-        "no se mezclan: la inversión nunca se suma con el mantenimiento.",
-    ]
-    for n in notas:
-        p = doc.add_paragraph(style="List Bullet")
-        p.paragraph_format.space_after = Pt(2)
-        r = p.add_run(n)
-        r.font.size = Pt(9)
-        r.font.name = D.FUENTE
 
     # --- Anexo horizontal con el detalle del distrito ---
     if not anexo:

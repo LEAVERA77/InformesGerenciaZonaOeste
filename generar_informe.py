@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import re
 import statistics
@@ -493,6 +494,8 @@ header.hero{background:linear-gradient(135deg,#0b2a5b 0%,#0d6efd 55%,#20c997 130
 .g2{grid-template-columns:1fr 1fr}
 .g3{grid-template-columns:repeat(3,1fr)}
 .g-donut{grid-template-columns:270px 1fr}
+.g-donut-ancho{display:block}
+.g-donut-ancho .chart{max-width:640px}
 @media(max-width:900px){.g2,.g3,.g-donut{grid-template-columns:1fr}}
 .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px 20px;
   box-shadow:0 1px 2px rgba(16,24,40,.04);margin-bottom:18px;overflow:hidden}
@@ -561,12 +564,13 @@ h2.sec{font-size:13px;text-transform:uppercase;letter-spacing:.1em;color:var(--m
 # ---------------------------------------------------------------------------
 def svg_donut(items: list[tuple[str, float, str]], size: int = 260,
               inner: float = 0.58, centro: str = "", sub: str = "",
-              barras: bool = False) -> str:
+              barras: bool = False, refs: list[str] | None = None) -> str:
     """items = [(etiqueta, valor, color)]
 
-    Con `barras=True` (categorías, donde hay porciones chicas) el valor y el
-    porcentaje se escriben al costado, en una lista de referencias, para que no
-    se encimen sobre la dona.
+    El valor y el porcentaje van SIEMPRE dentro del anillo (la fuente se adapta
+    al ancho de la porción). Con `barras=True` el anillo se acompaña de una lista
+    de referencias a la derecha; si se pasa `refs` (un texto por porción, en el
+    mismo orden) esa lista muestra ese detalle en lugar del porcentaje solo.
     """
     tot = sum(v for _, v, _ in items) or 1
     r = size / 2 - 6
@@ -574,8 +578,8 @@ def svg_donut(items: list[tuple[str, float, str]], size: int = 260,
     ri = r * inner
     ang = -90.0
     parts = []
-    partes_barra = []
-    for lab, val, color in items:
+    orden = []
+    for idx, (lab, val, color) in enumerate(items):
         if val <= 0:
             continue
         sweep = val / tot * 360
@@ -590,23 +594,20 @@ def svg_donut(items: list[tuple[str, float, str]], size: int = 260,
         parts.append(
             f'<path d="{d}" fill="{color}" stroke="#fff" stroke-width="1.5">'
             f'<title>{esc(lab)}: {pct(share(val, tot))}</title></path>')
-        # Valor y porcentaje dentro de la porción (afuera si es muy chica).
         sh = share(val, tot)
         am = (a0 + a1) / 2
         rm = (r + ri) / 2
-        if barras:
-            partes_barra.append((lab, val, sh, am, color))
-        elif sh >= 0.09:
-            parts.append(
-                f'<text x="{cx + rm * _cos(am):.1f}" y="{cy + rm * _sin(am) - 4:.1f}" '
-                f'text-anchor="middle" style="font:700 13px system-ui;fill:#fff">{pct(sh, 0 if sh >= 0.1 else 1)}</text>'
-                f'<text x="{cx + rm * _cos(am):.1f}" y="{cy + rm * _sin(am) + 11:.1f}" '
-                f'text-anchor="middle" style="font:600 10px system-ui;fill:#fff">'
-                f'{esc(lab if len(lab) <= 13 else lab[:12] + "…")}</text>')
-        else:
-            parts.append(
-                f'<text x="{cx + (r + 14) * _cos(am):.1f}" y="{cy + (r + 14) * _sin(am) + 3:.1f}" '
-                f'text-anchor="middle" style="font:700 10px system-ui;fill:#475569">{pct(sh, 1)}</text>')
+        # ancho útil del arco a la altura del centro de la porción
+        ancho_porcion = math.radians(sweep) * rm
+        fs = max(7.5, min(17.0, ancho_porcion * 0.42))
+        xx, yy = cx + rm * _cos(am), cy + rm * _sin(am)
+        parts.append(
+            f'<text x="{xx:.1f}" y="{yy - fs * 0.22:.1f}" text-anchor="middle" '
+            f'style="font:700 {fs:.1f}px system-ui;fill:#fff">{val:,.0f}</text>'
+            f'<text x="{xx:.1f}" y="{yy + fs * 0.85:.1f}" text-anchor="middle" '
+            f'style="font:600 {fs * 0.78:.1f}px system-ui;fill:#fff">'
+            f'{pct(sh, 0 if sh >= 0.0995 else 1)}</text>')
+        orden.append((lab, val, sh, am, color, idx))
         ang = a1
     centro_html = (
         f'<text x="{cx}" y="{cy - 4}" text-anchor="middle" '
@@ -615,17 +616,23 @@ def svg_donut(items: list[tuple[str, float, str]], size: int = 260,
         f'style="font:500 11px system-ui;fill:#6b7280">{esc(sub)}</text>'
     )
     if barras:
-        orden = sorted(partes_barra, key=lambda x: x[3] % 360)
-        alto_txt = 22
+        # lista de referencias ordenada como el anillo (de arriba hacia abajo)
+        # orden del anillo, empezando por la porción de las 12 (como se lee) 
+        orden = sorted(orden, key=lambda x: (x[3] + 90) % 360)
+        alto_txt = max(24, min(38, int(size * 0.115)))
+        ancho_refs = max(240, int((size + 200) * 0.46))
         y0 = cy - alto_txt * len(orden) / 2 + alto_txt / 2
         lbl = []
-        for i, (lab, val, sh, am, color) in enumerate(orden):
+        for i, (lab, val, sh, am, color, idx) in enumerate(orden):
             yy = y0 + i * alto_txt
+            detalle = refs[idx] if refs and idx < len(refs) else f"{pct(sh, 1)}"
             lbl.append(
-                f'<rect x="{size + 2}" y="{yy - 5:.1f}" width="8" height="8" rx="2" fill="{color}"/>'
-                f'<text x="{size + 15}" y="{yy + 3:.1f}" style="font:600 11px system-ui;fill:#334155">'
-                f'{esc(lab if len(lab) <= 24 else lab[:23] + "…")} · {pct(sh, 1)}</text>')
-        return (f'<svg viewBox="0 0 {size + 200} {size}" class="chart" role="img">'
+                f'<rect x="{size + 8}" y="{yy - 6:.1f}" width="12" height="12" rx="3" fill="{color}"/>'
+                f'<text x="{size + 26}" y="{yy - 1:.1f}" style="font:700 13.5px system-ui;fill:#1f2937">'
+                f'{esc(lab if len(lab) <= 26 else lab[:25] + "…")}</text>'
+                f'<text x="{size + 26}" y="{yy + 13:.1f}" style="font:600 11.5px system-ui;fill:#0f172a">'
+                f'{esc(detalle)}</text>')
+        return (f'<svg viewBox="0 0 {size + ancho_refs} {size}" class="chart" role="img">'
                 f'{"".join(parts)}{centro_html}{"".join(lbl)}</svg>')
     return (f'<svg viewBox="0 0 {size} {size}" class="chart" role="img">'
             f'{"".join(parts)}{centro_html}</svg>')

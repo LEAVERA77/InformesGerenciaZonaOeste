@@ -219,15 +219,17 @@ const PLUGIN_VALORES = function () {
           ctx.font = "600 11.5px system-ui, sans-serif";
           ctx.fillText(pct(p, p >= 10 ? 0 : 1), pos.x, pos.y + 15);
         } else {
-          // porciones chicas: el porcentaje va afuera, en gris
+          // porciones chicas: sólo el porcentaje, con una fuente que entra en el
+          // ancho del arco (sin salirse del anillo ni encimarse)
           const ang = (arco.startAngle + arco.endAngle) / 2;
           const r = (arco.innerRadius + arco.outerRadius) / 2;
-          const x = arco.x + Math.cos(ang) * (r + 30);
-          const y = arco.y + Math.sin(ang) * (r + 30);
-          ctx.fillStyle = "#475569";
-          ctx.font = "700 11px system-ui, sans-serif";
-          ctx.textAlign = Math.cos(ang) >= 0 ? "left" : "right";
-          ctx.fillText(`${num(valor)} · ${pct(p, 1)}`, x, y);
+          const x = arco.x + Math.cos(ang) * r;
+          const y = arco.y + Math.sin(ang) * r;
+          const anchoPorcion = (arco.endAngle - arco.startAngle) * r;
+          const fs = Math.max(7, Math.min(12, anchoPorcion * 0.5));
+          ctx.fillStyle = "#fff";
+          ctx.font = `700 ${fs.toFixed(1)}px system-ui, sans-serif`;
+          ctx.fillText(pct(p, p >= 99.5 ? 0 : 1), x, y);
         }
       });
       ctx.restore();
@@ -632,6 +634,7 @@ export function buildInforme(rows, meta, titulo, opciones = {}) {
   </ul>`;
 
   const soloDistrito = distritos && distritos.length === 1 ? distritos[0] : null;
+  const unDistrito = soloDistrito;
 
   const html = `<!DOCTYPE html>
 <html lang="es-AR"><head><meta charset="utf-8">
@@ -744,8 +747,8 @@ export function buildInforme(rows, meta, titulo, opciones = {}) {
       <span class="contador" id="cnt"></span></div>${tablaAll.replace('class="t-datos t-all comp"', 'class="t-datos t-all comp" id="tall"')}`,
     "La tabla se puede filtrar por texto, distrito y estado.")}
 
-  <h2 class="sec">8 · Notas metodológicas</h2>
-  ${card("Cómo leer este informe", notas)}
+  ${unDistrito ? "" : `<h2 class="sec">8 · Notas metodológicas</h2>
+  ${card("Cómo leer este informe", notas)}`}
   <footer>Informe generado en el navegador · Gerencia Zona Oeste · ${new Date().toLocaleDateString("es-AR")}</footer>
 </div>
 <script>${JS}</script>
