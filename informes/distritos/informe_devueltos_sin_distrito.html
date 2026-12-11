@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="es-AR">
+<head>
+<meta charset="utf-8"><title>Devueltos sin distrito</title>
+<style>:root{
+  --bg:#f4f6fa; --card:#ffffff; --ink:#1c2333; --muted:#6b7280; --line:#e6eaf1;
+  --brand:#0d6efd;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);
+  font:15px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+.wrap{max-width:1240px;margin:0 auto;padding:0 20px 64px}
+header.hero{background:linear-gradient(135deg,#0b2a5b 0%,#0d6efd 55%,#20c997 130%);
+  color:#fff;padding:38px 20px 44px;margin-bottom:-26px}
+.hero-in{max-width:1200px;margin:0 auto}
+.hero h1{margin:0 0 6px;font-size:30px;letter-spacing:-.4px}
+.hero p{margin:0;opacity:.92;font-size:14px}
+.badge{display:inline-block;background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.28);
+  padding:3px 10px;border-radius:999px;font-size:12px;margin-top:14px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(178px,1fr));gap:12px;
+  margin:0 0 22px;position:relative;z-index:2}
+.kpi{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:13px 15px;
+  min-width:0;
+  box-shadow:0 1px 2px rgba(16,24,40,.04);border-top:3px solid var(--k)}
+.kpi-label{font-size:10.5px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);
+  font-weight:700}
+.kpi-val{font-size:20px;font-weight:800;margin:4px 0 2px;letter-spacing:-.5px;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kpi-det{font-size:11.5px;color:var(--muted)}
+.grid{display:grid;gap:18px}
+.g2{grid-template-columns:1fr 1fr}
+.g3{grid-template-columns:repeat(3,1fr)}
+.g-donut{grid-template-columns:270px 1fr}
+@media(max-width:900px){.g2,.g3,.g-donut{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px 20px;
+  box-shadow:0 1px 2px rgba(16,24,40,.04);margin-bottom:18px;overflow:hidden}
+.card h3{margin:0 0 2px;font-size:15.5px;letter-spacing:-.2px}
+.card-sub{margin:0 0 12px;color:var(--muted);font-size:12.5px}
+.chart{width:100%;height:auto;display:block}
+.dona-ancha{max-width:640px;margin:0 auto}
+.leyenda{display:flex;flex-direction:column;gap:7px;justify-content:center}
+.leyenda-item{display:flex;align-items:center;gap:8px;font-size:13px;
+  border-bottom:1px dashed #eef1f6;padding-bottom:6px}
+.leyenda-item:last-child{border-bottom:0}
+.punto{width:10px;height:10px;border-radius:3px;flex:0 0 auto}
+.leyenda-lab{flex:1;color:#374151}
+.leyenda-val{font-variant-numeric:tabular-nums;font-weight:700;color:var(--ink);font-size:12.5px}
+.tabla-wrap{overflow:auto;max-height:560px;border:1px solid var(--line);border-radius:12px}
+table{border-collapse:collapse;width:100%;font-size:12.5px;background:#fff}
+thead th{position:sticky;top:0;background:#f8fafc;text-align:left;padding:9px 10px;
+  font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:#475569;
+  border-bottom:1px solid var(--line);white-space:nowrap;z-index:1}
+tbody td{padding:8px 10px;border-bottom:1px solid #f1f4f9;vertical-align:top}
+tbody tr:hover{background:#f8fbff}
+.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.chip{display:inline-block;padding:2px 9px;border-radius:999px;color:#fff;font-size:11px;
+  font-weight:700;white-space:nowrap}
+.t-all{min-width:990px}
+.t-all td:nth-child(12){display:none}
+.t-all th:nth-child(12){display:none}
+.t-all td:nth-child(1),.t-all td:nth-child(2),.t-all td:nth-child(3),
+.t-all td:nth-child(4),.t-all td:nth-child(5),.t-all td:nth-child(6){white-space:nowrap}
+.t-all td:nth-child(7){width:190px;min-width:170px;max-width:190px}
+.t-all td.num{white-space:nowrap}
+.t-all th{white-space:nowrap}
+.t-datos td,.t-datos th{white-space:normal}
+.t-comp{font-size:12px}
+.t-all td,.t-all th{padding:7px 8px}
+.t-all td:nth-child(1){width:58px} .t-all td:nth-child(2){width:104px}
+.t-all td:nth-child(3){width:82px} .t-all td:nth-child(4){width:92px}
+.t-all td:nth-child(5){width:92px} .t-all td:nth-child(6){width:84px}
+.t-all td:nth-child(8),.t-all td:nth-child(9){width:98px}
+.t-all td:nth-child(11){width:112px}
+.t-comp th,.t-comp td{padding:7px 8px}
+.t-comp td:first-child{white-space:nowrap}
+.t-datos.num td{white-space:nowrap}
+.vacio{color:var(--muted);font-size:13px}
+.lista-obs{margin:0;padding-left:20px;font-size:13px;color:#374151}
+.lista-obs li{margin-bottom:4px}
+.notas{font-size:12.5px;color:#4b5563;padding-left:20px;margin:0}
+.notas li{margin-bottom:6px}
+code{background:#f1f5f9;padding:1px 5px;border-radius:4px;font-size:12px}
+.filtros{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;align-items:center}
+.filtros input,.filtros select{padding:7px 10px;border:1px solid var(--line);border-radius:9px;
+  font-size:13px;background:#fff;color:var(--ink)}
+.filtros input[type=search]{min-width:230px}
+.filtros .btn{padding:7px 13px;border-radius:9px;border:1px solid var(--brand);
+  background:var(--brand);color:#fff;font-size:13px;font-weight:600;cursor:pointer}
+.filtros .btn.sec{background:#fff;color:var(--brand)}
+.contador{font-size:12.5px;color:var(--muted);margin-left:auto}
+footer{text-align:center;color:var(--muted);font-size:12px;padding:26px 0 8px}
+.sep{height:1px;background:var(--line);margin:8px 0 18px}
+h2.sec{font-size:13px;text-transform:uppercase;letter-spacing:.1em;color:var(--muted);
+  margin:26px 0 12px;font-weight:800}
+.nota-regla{border-left:4px solid #c2410c;background:#fff7ed;padding:10px 14px;
+  border-radius:8px;font-size:13px;color:#7c2d12;margin:0 0 14px}
+</style>
+</head>
+<body>
+<header class="hero" style="--c:#c2410c">
+  <div class="hero-in">
+    <h1>Obras devueltas sin distrito</h1>
+    <p>Filas con la celda «Distrito» vacía en el listado · Gerencia Zona Oeste</p>
+    <span class="badge">3 sub-obras · 1 expedientes · $ 31.949.078</span>
+  </div>
+</header>
+<div class="wrap">
+  <p class="nota-regla"><strong>Regla:</strong> en el listado, la celda «Distrito» vacía
+  corresponde a proyectos devueltos. Estas 3 sub-obras no se incluyen en el
+  informe de ningún distrito; se listan acá para que no se pierdan ni se cuenten dos veces.</p>
+  <div class="tabla-wrap"><table class="t-datos"><thead><tr><th class="">Expte</th><th class="">Código</th><th class="">Carga</th><th class="">Descripción</th><th class="num">Monto oficial</th><th class="">Motivo</th></tr></thead><tbody><tr><td class="">009-26</td><td class="">25I08001</td><td class="">19/01/2026</td><td class="">Tendido subterráneo y acometidas a líneas aéreas: tendido de una terna trifásica de cable…</td><td class="num">$ 5.768.000</td><td class="">—</td></tr><tr><td class="">009-26</td><td class="">25P08M02</td><td class="">19/01/2026</td><td class="">Construcción de 93 m de LAS en 3x50/50-25 Al-XLPE. Zanjeo, tendido y compactación de 102…</td><td class="num">$ 17.806.292</td><td class="">—</td></tr><tr><td class="">009-26</td><td class="">25P08M03</td><td class="">19/01/2026</td><td class="">Construcción de 67 m de LAS en 3x50/50-25 Al-XLPE. Zanjeo, tendido y compactación de 26 m…</td><td class="num">$ 8.374.786</td><td class="">—</td></tr></tbody></table></div>
+</div>
+</body>
+</html>

@@ -174,8 +174,9 @@ El filtro es la columna `Distrito` del listado. **Las filas con la celda
 (no se heredan de la fila anterior) y se informan en un bloque aparte,
 `Devueltos sin distrito`, que no se suma a los totales de ningún distrito.
 
-- Consola: `python3 informes_distrito.py` → `informes/informe_distrito_*.docx|.html`
-  y `informes/informe_devueltos_sin_distrito.*`.
+- Consola: `python3 informes_distrito.py` →
+  `informes/distritos/informe_distrito_*.docx|.html` y
+  `informes/distritos/informe_devueltos_sin_distrito.*`.
 - Página sin servidor: botón **«Informes por distrito»** (descarga un `.docx`
   por distrito, incluido el bloque de devueltos) y la casilla
   **«Devueltos sin distrito»** para incluirlos en el informe general.
@@ -270,8 +271,7 @@ Si el PDF cambia de estructura, los límites de columna están todos juntos en
 ├── informes/
 │   ├── informe_zona_oeste.html  # informe web (autocontenido)
 │   ├── informe_zona_oeste.docx  # informe Word A4
-│   ├── informe_distrito_*.html|.docx        # un informe por distrito
-│   └── informe_devueltos_sin_distrito.*     # celdas «Distrito» vacías
+│   └── distritos/                           # un informe por distrito (+ devueltos)
 ├── Dockerfile · Procfile        # despliegue
 └── requirements.txt
 ```

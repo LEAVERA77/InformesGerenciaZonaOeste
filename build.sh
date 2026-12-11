@@ -29,11 +29,11 @@ echo "==> 3/4  Generando informe Word (DOCX, A4)"
 python3 exportar_docx.py -i datos/obras.json -o "$OUT_DOCX"
 
 echo "==> 4/4  Generando un informe por distrito"
-MPLCONFIGDIR=/tmp/mplcache python3 informes_distrito.py -i datos/obras.json -d informes
+MPLCONFIGDIR=/tmp/mplcache python3 informes_distrito.py -i datos/obras.json -d informes/distritos
 
 echo
 echo "Listo."
 echo "  · Informe web : $OUT"
 echo "  · Informe Word: $OUT_DOCX"
-echo "  · Por distrito : informes/informe_distrito_*.docx | .html"
-echo "  · Devueltos sin distrito: informes/informe_devueltos_sin_distrito.*"
+echo "  · Por distrito : informes/distritos/informe_distrito_*.docx | .html"
+echo "  · Devueltos sin distrito: informes/distritos/informe_devueltos_sin_distrito.*"

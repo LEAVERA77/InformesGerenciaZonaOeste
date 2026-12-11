@@ -806,7 +806,7 @@ def build_html_devueltos(rows: list[dict], meta: dict) -> str:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Genera un informe por distrito")
     ap.add_argument("-i", "--input", default="datos/obras.json")
-    ap.add_argument("-d", "--dir", default="informes")
+    ap.add_argument("-d", "--dir", default="informes/distritos")
     ap.add_argument("--distrito", action="append",
                     help="distrito a informar (se puede repetir); por defecto, todos")
     ap.add_argument("--formato", choices=["html", "docx", "ambos"], default="ambos")
